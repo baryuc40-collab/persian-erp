@@ -9,6 +9,7 @@
   --accent: #1f6feb; --accent-soft: #e8f0fe;
   --ok: #1a8a4a; --ok-soft: #e3f5ea; --warn: #b26a00; --warn-soft: #fff3dc; --bad: #c93c37; --bad-soft: #fde8e7;
   --done-path: #6b7896; --canvas: #fbfcfe;
+  --nb: #5b3fc4; --nb-soft: #f1edff; --nb-line: #d9cffd; --cm: #b4441a; --cm-soft: #fdf0ea; --cm-line: #f3cdbb;
   --font: "Vazirmatn", Tahoma, "Segoe UI", sans-serif;
   --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
@@ -17,13 +18,13 @@
   --nav: #070d18; --nav-ink: #b6c1d6; --nav-active: #1b2a48;
   --accent: #5b9bff; --accent-soft: #1a2a47;
   --ok: #4cc27c; --ok-soft: #12301f; --warn: #f0a73a; --warn-soft: #33270f; --bad: #ff7a73; --bad-soft: #3a1918;
-  --done-path: #8f9bb6; --canvas: #121925; color-scheme: dark } }
+  --done-path: #8f9bb6; --canvas: #121925; --nb: #b4a2ff; --nb-soft: #231c42; --nb-line: #3b2f6e; --cm: #ff9a6b; --cm-soft: #3a1f12; --cm-line: #5c3320; color-scheme: dark } }
 :root[data-theme="dark"] {
   --page: #0e131c; --block: #161d29; --ink: #e5e9f2; --muted: #95a0b8; --line: #263043;
   --nav: #070d18; --nav-ink: #b6c1d6; --nav-active: #1b2a48;
   --accent: #5b9bff; --accent-soft: #1a2a47;
   --ok: #4cc27c; --ok-soft: #12301f; --warn: #f0a73a; --warn-soft: #33270f; --bad: #ff7a73; --bad-soft: #3a1918;
-  --done-path: #8f9bb6; --canvas: #121925; color-scheme: dark }
+  --done-path: #8f9bb6; --canvas: #121925; --nb: #b4a2ff; --nb-soft: #231c42; --nb-line: #3b2f6e; --cm: #ff9a6b; --cm-soft: #3a1f12; --cm-line: #5c3320; color-scheme: dark }
 
 * { box-sizing: border-box; }
 body { background: var(--page); color: var(--ink); font-family: var(--font); font-size: 14px; line-height: 1.7; }
@@ -45,6 +46,7 @@ body { background: var(--page); color: var(--ink); font-family: var(--font); fon
 .side .count { font-size: 12px; background: var(--page); color: var(--muted); border-radius: 10px; padding: 0 8px; font-variant-numeric: tabular-nums; }
 .side .count.bad { background: var(--bad-soft); color: var(--bad); }
 main > section { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+main > section[hidden] { display: none; }
 main { padding-block: 16px 32px; padding-inline: 20px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 .pagehead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 h1 { font-size: 20px; margin: 0; text-wrap: balance; }
@@ -73,6 +75,14 @@ td a, .link { color: var(--accent); text-decoration: none; cursor: pointer; }
 .pill.ok { background: var(--ok-soft); color: var(--ok); } .pill.warn { background: var(--warn-soft); color: var(--warn); }
 .pill.bad { background: var(--bad-soft); color: var(--bad); } .pill.run { background: var(--accent-soft); color: var(--accent); }
 .pill.mute { background: var(--page); color: var(--muted); }
+.pill.nb { background: var(--nb-soft); color: var(--nb); border: 1px solid var(--nb-line); }
+.pill.cm { background: var(--cm-soft); color: var(--cm); border: 1px solid var(--cm-line); }
+.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.choice { border: 1px solid var(--line); border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 10px; background: var(--block); }
+.choice.picked { border-color: var(--cm); box-shadow: 0 0 0 1px var(--cm); }
+.choice h2 { display: flex; gap: 8px; align-items: center; }
+.choice ul { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.choice .fit { font-size: 12px; color: var(--muted); }
 .mono { font-family: var(--mono); font-size: 12px; direction: ltr; unicode-bidi: isolate; }
 .diagram { overflow-x: auto; background: var(--canvas); border: 1px solid var(--line); border-radius: 6px; direction: ltr; }
 .diagram svg { display: block; min-width: 640px; width: 100%; height: auto; }
@@ -145,7 +155,7 @@ td a, .link { color: var(--accent); text-decoration: none; cursor: pointer; }
     <span class="spacer"></span>
     <span class="user">سارا احمدی · مدیر فرایند</span>
   </div>
-  <div class="note">ماکاپ طرح EPIC-021: بعد از اتصال موتور BPMN (Operaton، سازگار با Camunda 7) این صفحه‌ها در منوی «مدیریت فرایند» NocoBase دیده می‌شوند. داده‌ها نمونه‌اند.</div>
+  <div class="note">ماکاپ طرح EPIC-021: هر فرایند با یکی از دو سازنده اجرا می‌شود، <span class="pill nb">NocoBase</span> (گردش‌کار خود NocoBase) یا <span class="pill cm">Camunda</span> (BPMN روی Camunda 8.10). منو، صندوق کار، نمونه‌ها و پایش برای هر دو یکی است. داده‌ها نمونه‌اند.</div>
   <nav class="mobile-nav" id="mnav" aria-label="صفحه‌ها"></nav>
 
   <div class="layout">
@@ -164,12 +174,12 @@ td a, .link { color: var(--accent); text-decoration: none; cursor: pointer; }
   <div class="block">
     <div class="blockhead"><h2>فرایندها</h2><span class="sub">برای دیدن نمونه‌ها روی نام فرایند بزنید</span></div>
     <div class="tablewrap"><table>
-      <thead><tr><th>فرایند</th><th>نسخه‌ی مستقر</th><th>در جریان</th><th>تمام‌شده (۳۰ روز)</th><th>میانگین مدت</th><th>دیرکرده</th><th>خطا</th></tr></thead>
+      <thead><tr><th>فرایند</th><th>سازنده</th><th>نسخه‌ی مستقر</th><th>در جریان</th><th>تمام‌شده (۳۰ روز)</th><th>میانگین مدت</th><th>دیرکرده</th><th>خطا</th></tr></thead>
       <tbody>
-        <tr><td><a data-go="instances">درخواست خرید</a></td><td>۳ <span class="sub">(۴ نمونه روی نسخه‌ی ۲)</span></td><td>۱۹</td><td>۱۶۴</td><td>۱ روز و ۶ ساعت</td><td><span class="pill warn">۳</span></td><td><span class="pill bad">۱</span></td></tr>
-        <tr><td><a data-go="instances">مرخصی کارکنان</a></td><td>۱</td><td>۱۲</td><td>۲۰۸</td><td>۵ ساعت</td><td><span class="pill warn">۲</span></td><td><span class="pill mute">۰</span></td></tr>
-        <tr><td><a data-go="instances">تأیید پرداخت</a></td><td>۲</td><td>۹</td><td>۷۱</td><td>۲ روز</td><td><span class="pill mute">۰</span></td><td><span class="pill bad">۱</span></td></tr>
-        <tr><td><a data-go="instances">ورود کالا به انبار</a></td><td>۱</td><td>۷</td><td>۹۵</td><td>۳ ساعت</td><td><span class="pill mute">۰</span></td><td><span class="pill mute">۰</span></td></tr>
+        <tr><td><a data-go="instances">درخواست خرید</a></td><td><span class="pill cm">Camunda</span></td><td>۳ <span class="sub">(۴ نمونه روی نسخه‌ی ۲)</span></td><td>۱۹</td><td>۱۶۴</td><td>۱ روز و ۶ ساعت</td><td><span class="pill warn">۳</span></td><td><span class="pill bad">۱</span></td></tr>
+        <tr><td><a data-go="instances">مرخصی کارکنان</a></td><td><span class="pill nb">NocoBase</span></td><td>۱</td><td>۱۲</td><td>۲۰۸</td><td>۵ ساعت</td><td><span class="pill warn">۲</span></td><td><span class="pill mute">۰</span></td></tr>
+        <tr><td><a data-go="instances">تأیید پرداخت</a></td><td><span class="pill cm">Camunda</span></td><td>۲</td><td>۹</td><td>۷۱</td><td>۲ روز</td><td><span class="pill mute">۰</span></td><td><span class="pill bad">۱</span></td></tr>
+        <tr><td><a data-go="instances">ورود کالا به انبار</a></td><td><span class="pill nb">NocoBase</span></td><td>۱</td><td>۷</td><td>۹۵</td><td>۳ ساعت</td><td><span class="pill mute">۰</span></td><td><span class="pill mute">۰</span></td></tr>
       </tbody>
     </table></div>
   </div>
@@ -199,6 +209,39 @@ td a, .link { color: var(--accent); text-decoration: none; cursor: pointer; }
   </div>
 </section>
 
+<!-- ============ فرایند تازه ============ -->
+<section id="new" data-title="فرایند تازه" hidden>
+  <div class="pagehead"><h1>فرایند تازه</h1><span class="sub">نام: قرارداد تأمین‌کننده · مجموعه‌ی اصلی: قراردادها</span></div>
+  <div class="block">
+    <h2>این فرایند با کدام سازنده ساخته شود؟</h2>
+    <div class="choices">
+      <div class="choice">
+        <h2><span class="pill nb">NocoBase</span> گردش‌کار NocoBase</h2>
+        <ul>
+          <li>رویداد روی رکورد: ساخت، ویرایش، زمان‌بندی</li>
+          <li>یک یا دو تأیید ساده با نود «دستی»</li>
+          <li>اعلان، محاسبه، به‌روزرسانی رکوردها</li>
+          <li>بدون سرویس جدا، همان بوم آشنای گردش‌کار</li>
+        </ul>
+        <span class="fit">مناسب برای: مرخصی، ورود کالا، اعلان موجودی کم</span>
+        <div class="row"><button class="btn">ساخت با NocoBase</button></div>
+      </div>
+      <div class="choice picked">
+        <h2><span class="pill cm">Camunda</span> BPMN روی Camunda 8.10</h2>
+        <ul>
+          <li>چند نقش و چند مرحله، ارجاع و تشدید</li>
+          <li>موعد (SLA)، زمان‌سنج، پیام، زیرفرایند</li>
+          <li>استاندارد BPMN 2.0، نسخه‌گذاری و مهاجرت نمونه‌ها</li>
+          <li>پایش با نمودار و آمار هر گام، و Operate برای مدیر فنی</li>
+        </ul>
+        <span class="fit">مناسب برای: خرید، قرارداد، پرداخت، استخدام</span>
+        <div class="row"><button class="btn primary" data-go="designer">ساخت با Camunda</button></div>
+      </div>
+    </div>
+    <div class="callout">دو سازنده به هم وصل‌اند: گردش‌کار NocoBase با نود «شروع فرایند BPMN» فرایند Camunda را شروع می‌کند، و کار سرویس Camunda یک گردش‌کار NocoBase را اجرا می‌کند. منو، صندوق کار، نمونه‌ها و پایش برای هر دو یکی است.</div>
+  </div>
+</section>
+
 <!-- ============ طراح ============ -->
 <section id="designer" data-title="طراح فرایند" hidden>
   <div class="pagehead"><h1>طراح فرایند · درخواست خرید</h1>
@@ -225,21 +268,21 @@ td a, .link { color: var(--accent); text-decoration: none; cursor: pointer; }
       </div>
     </aside>
   </div>
-  <div class="callout">ویرایشگر bpmn-js با منوهای فارسی. خود بوم چپ‌به‌راست می‌ماند تا جهت جریان BPMN حفظ شود؛ پنل‌ها راست‌به‌چپ‌اند. نقش، فرم و گردش‌کار از فهرست‌های خود NocoBase انتخاب می‌شوند، نه با تایپ نام.</div>
+  <div class="callout">ویرایشگر bpmn-js برای Camunda 8 (zeebe) با منوهای فارسی. فرایندهای NocoBase در بوم گردش‌کار خود NocoBase طراحی می‌شوند. خود بوم چپ‌به‌راست می‌ماند تا جهت جریان BPMN حفظ شود؛ پنل‌ها راست‌به‌چپ‌اند. نقش، فرم و گردش‌کار از فهرست‌های خود NocoBase انتخاب می‌شوند، نه با تایپ نام.</div>
 </section>
 
 <!-- ============ فرایندها ============ -->
 <section id="processes" data-title="فرایندها" hidden>
-  <div class="pagehead"><h1>فرایندها</h1><button class="btn primary">فرایند تازه</button></div>
+  <div class="pagehead"><h1>فرایندها</h1><button class="btn primary" data-go="new">فرایند تازه</button></div>
   <div class="block">
     <div class="tablewrap"><table>
-      <thead><tr><th>فرایند</th><th>کلید</th><th>مجموعه</th><th>منو</th><th>نسخه‌ها و نمونه‌های در جریان</th><th>وضعیت</th><th></th></tr></thead>
+      <thead><tr><th>فرایند</th><th>سازنده</th><th>کلید</th><th>مجموعه</th><th>منو</th><th>نسخه‌ها و نمونه‌های در جریان</th><th>وضعیت</th><th></th></tr></thead>
       <tbody>
-        <tr><td>درخواست خرید</td><td class="mono">purchase_request</td><td>درخواست‌های خرید</td><td>خرید</td><td>نسخه‌ی ۳: ۱۵ · نسخه‌ی ۲: ۴ · نسخه‌ی ۱: ۰</td><td><span class="pill ok">مستقر</span> <span class="pill mute">پیش‌نویس ۴</span></td><td class="row"><a data-go="designer">ویرایش</a><a data-go="menu">اتصال به منو</a><a>مهاجرت نمونه‌ها</a></td></tr>
-        <tr><td>مرخصی کارکنان</td><td class="mono">leave_request</td><td>درخواست‌های مرخصی</td><td>منابع انسانی</td><td>نسخه‌ی ۱: ۱۲</td><td><span class="pill ok">مستقر</span></td><td class="row"><a data-go="designer">ویرایش</a><a data-go="menu">اتصال به منو</a></td></tr>
-        <tr><td>تأیید پرداخت</td><td class="mono">payment_approval</td><td>اسناد پرداخت</td><td>مالی</td><td>نسخه‌ی ۲: ۹</td><td><span class="pill ok">مستقر</span></td><td class="row"><a data-go="designer">ویرایش</a><a data-go="menu">اتصال به منو</a></td></tr>
-        <tr><td>ورود کالا به انبار</td><td class="mono">goods_receipt</td><td>رسیدهای انبار</td><td>انبار</td><td>نسخه‌ی ۱: ۷</td><td><span class="pill ok">مستقر</span></td><td class="row"><a data-go="designer">ویرایش</a><a data-go="menu">اتصال به منو</a></td></tr>
-        <tr><td>قرارداد تأمین‌کننده</td><td class="mono">supplier_contract</td><td>قراردادها</td><td>—</td><td>—</td><td><span class="pill mute">پیش‌نویس ۱</span></td><td class="row"><a data-go="designer">ویرایش</a></td></tr>
+        <tr><td>درخواست خرید</td><td><span class="pill cm">Camunda</span></td><td class="mono">purchase_request</td><td>درخواست‌های خرید</td><td>خرید</td><td>نسخه‌ی ۳: ۱۵ · نسخه‌ی ۲: ۴ · نسخه‌ی ۱: ۰</td><td><span class="pill ok">مستقر</span> <span class="pill mute">پیش‌نویس ۴</span></td><td class="row"><a data-go="designer">ویرایش</a><a data-go="menu">اتصال به منو</a><a>مهاجرت نمونه‌ها</a></td></tr>
+        <tr><td>مرخصی کارکنان</td><td><span class="pill nb">NocoBase</span></td><td class="mono">leave_request</td><td>درخواست‌های مرخصی</td><td>منابع انسانی</td><td>— : ۱۲</td><td><span class="pill ok">فعال</span></td><td class="row"><a data-go="designer">ویرایش</a><a data-go="menu">اتصال به منو</a></td></tr>
+        <tr><td>تأیید پرداخت</td><td><span class="pill cm">Camunda</span></td><td class="mono">payment_approval</td><td>اسناد پرداخت</td><td>مالی</td><td>نسخه‌ی ۲: ۹</td><td><span class="pill ok">مستقر</span></td><td class="row"><a data-go="designer">ویرایش</a><a data-go="menu">اتصال به منو</a></td></tr>
+        <tr><td>ورود کالا به انبار</td><td><span class="pill nb">NocoBase</span></td><td class="mono">goods_receipt</td><td>رسیدهای انبار</td><td>انبار</td><td>— : ۷</td><td><span class="pill ok">فعال</span></td><td class="row"><a data-go="designer">ویرایش</a><a data-go="menu">اتصال به منو</a></td></tr>
+        <tr><td>قرارداد تأمین‌کننده</td><td><span class="pill cm">Camunda</span></td><td class="mono">supplier_contract</td><td>قراردادها</td><td>—</td><td>—</td><td><span class="pill mute">پیش‌نویس ۱</span></td><td class="row"><a data-go="designer">ویرایش</a></td></tr>
       </tbody>
     </table></div>
   </div>
@@ -250,7 +293,7 @@ td a, .link { color: var(--accent); text-decoration: none; cursor: pointer; }
 <section id="instances" data-title="نمونه‌ها" hidden>
   <div class="pagehead"><h1>نمونه‌های فرایند</h1><span class="sub">۱۹ نمونه‌ی در جریان · درخواست خرید</span></div>
   <div class="block">
-    <div class="row"><span class="pill run">فرایند: درخواست خرید</span><span class="pill mute">وضعیت: در جریان</span><span class="pill mute">گام: همه</span><span class="pill mute">موعد: همه</span><button class="btn">خروجی اکسل</button></div>
+    <div class="row"><span class="pill mute">سازنده: همه</span><span class="pill run">فرایند: درخواست خرید</span><span class="pill mute">وضعیت: در جریان</span><span class="pill mute">گام: همه</span><span class="pill mute">موعد: همه</span><button class="btn">خروجی اکسل</button></div>
     <div class="tablewrap"><table>
       <thead><tr><th>رکورد</th><th>گام فعلی</th><th>مسئول فعلی</th><th>شروع</th><th>عمر</th><th>موعد</th><th>نسخه</th><th>وضعیت</th></tr></thead>
       <tbody>
@@ -313,12 +356,12 @@ td a, .link { color: var(--accent); text-decoration: none; cursor: pointer; }
   <div class="block">
     <div class="tabs"><span class="on">کارهای من (۴)</span><span>کارهای گروه من (۷)</span><span>انجام‌شده‌ها</span><span>درخواست‌های من</span></div>
     <div class="tablewrap"><table>
-      <thead><tr><th>کار</th><th>فرایند</th><th>رکورد</th><th>از</th><th>موعد</th><th></th></tr></thead>
+      <thead><tr><th>کار</th><th>فرایند</th><th>سازنده</th><th>رکورد</th><th>از</th><th>موعد</th><th></th></tr></thead>
       <tbody>
-        <tr><td><a>تأیید مالی</a></td><td>درخواست خرید</td><td>۱۴۰۵-۰۴۱ · صندلی اداری</td><td>۳ آبان، ۱۰:۲۰</td><td><span class="pill bad">۱ روز گذشته</span></td><td><button class="btn primary">باز کردن</button></td></tr>
-        <tr><td><a>تأیید مالی</a></td><td>تأیید پرداخت</td><td>سند پرداخت ۸۸۲</td><td>۴ آبان، ۰۹:۰۰</td><td><span class="pill warn">امروز</span></td><td><button class="btn primary">باز کردن</button></td></tr>
-        <tr><td><a>بررسی مدارک</a></td><td>قرارداد تأمین‌کننده</td><td>شرکت پارس‌ابزار</td><td>۴ آبان، ۱۵:۴۰</td><td><span class="pill ok">۲ روز مانده</span></td><td><button class="btn primary">باز کردن</button></td></tr>
-        <tr><td><a>تأیید مرخصی</a></td><td>مرخصی کارکنان</td><td>نیما مرادی · ۳ روز</td><td>۵ آبان، ۰۸:۱۵</td><td><span class="pill ok">۱ روز مانده</span></td><td><button class="btn primary">باز کردن</button></td></tr>
+        <tr><td><a>تأیید مالی</a></td><td>درخواست خرید</td><td><span class="pill cm">Camunda</span></td><td>۱۴۰۵-۰۴۱ · صندلی اداری</td><td>۳ آبان، ۱۰:۲۰</td><td><span class="pill bad">۱ روز گذشته</span></td><td><button class="btn primary">باز کردن</button></td></tr>
+        <tr><td><a>تأیید مالی</a></td><td>تأیید پرداخت</td><td><span class="pill cm">Camunda</span></td><td>سند پرداخت ۸۸۲</td><td>۴ آبان، ۰۹:۰۰</td><td><span class="pill warn">امروز</span></td><td><button class="btn primary">باز کردن</button></td></tr>
+        <tr><td><a>بررسی مدارک</a></td><td>قرارداد تأمین‌کننده</td><td><span class="pill cm">Camunda</span></td><td>شرکت پارس‌ابزار</td><td>۴ آبان، ۱۵:۴۰</td><td><span class="pill ok">۲ روز مانده</span></td><td><button class="btn primary">باز کردن</button></td></tr>
+        <tr><td><a>تأیید مرخصی</a></td><td>مرخصی کارکنان</td><td><span class="pill nb">NocoBase</span></td><td>نیما مرادی · ۳ روز</td><td>۵ آبان، ۰۸:۱۵</td><td><span class="pill ok">۱ روز مانده</span></td><td><button class="btn primary">باز کردن</button></td></tr>
       </tbody>
     </table></div>
     <div class="callout">«کارهای گروه من» کارهایی است که هنوز کسی برنداشته؛ با «برداشتن» به «کارهای من» می‌آید. «درخواست‌های من» فرایندهایی است که خود کاربر شروع کرده، با گام فعلی و دکمه‌ی «پیگیری».</div>
@@ -329,7 +372,7 @@ td a, .link { color: var(--accent); text-decoration: none; cursor: pointer; }
 <section id="monitor" data-title="پایش و خطاها" hidden>
   <div class="pagehead"><h1>پایش و خطاها</h1><span class="sub">فقط مدیر فنی</span></div>
   <div class="kpis">
-    <div class="kpi"><span class="v" style="color:var(--ok)">سالم</span><span class="l">موتور Operaton 2.1.5 · <span class="mono">/actuator/health</span></span></div>
+    <div class="kpi"><span class="v" style="color:var(--ok)">سالم</span><span class="l">Camunda 8.10.7 · <span class="mono">/actuator/health/status</span></span></div>
     <div class="kpi"><span class="v">۳ ثانیه</span><span class="l">آخرین پرسش موفق Worker</span></div>
     <div class="kpi"><span class="v">۰</span><span class="l">در صف شروع (outbox)</span></div>
     <div class="kpi bad"><span class="v">۲</span><span class="l">خطای فرایند باز</span></div>
@@ -337,10 +380,10 @@ td a, .link { color: var(--accent); text-decoration: none; cursor: pointer; }
   <div class="block">
     <div class="blockhead"><h2>خطاهای فرایند (incident)</h2><button class="btn">تلاش دوباره‌ی همه</button></div>
     <div class="tablewrap"><table>
-      <thead><tr><th>فرایند</th><th>رکورد</th><th>گام</th><th>پیام</th><th>زمان</th><th></th></tr></thead>
+      <thead><tr><th>فرایند</th><th>سازنده</th><th>رکورد</th><th>گام</th><th>پیام</th><th>زمان</th><th></th></tr></thead>
       <tbody>
-        <tr><td>درخواست خرید</td><td><a data-go="instance">۱۴۰۵-۰۳۹ · پرینتر</a></td><td>ثبت سفارش</td><td>گردش‌کار «ثبت سفارش» شکست خورد: انبار در دسترس نیست</td><td>۴ آبان، ۲۲:۱۴</td><td class="row"><button class="btn primary">تلاش دوباره</button><a>جزئیات</a></td></tr>
-        <tr><td>تأیید پرداخت</td><td>سند پرداخت ۸۷۹</td><td>ثبت سند</td><td>فیلد «حساب مقصد» خالی است</td><td>۵ آبان، ۰۷:۵۰</td><td class="row"><button class="btn primary">تلاش دوباره</button><a>جزئیات</a></td></tr>
+        <tr><td>درخواست خرید</td><td><span class="pill cm">Camunda</span></td><td><a data-go="instance">۱۴۰۵-۰۳۹ · پرینتر</a></td><td>ثبت سفارش</td><td>گردش‌کار «ثبت سفارش» شکست خورد: انبار در دسترس نیست</td><td>۴ آبان، ۲۲:۱۴</td><td class="row"><button class="btn primary">تلاش دوباره</button><a>جزئیات</a></td></tr>
+        <tr><td>ورود کالا به انبار</td><td><span class="pill nb">NocoBase</span></td><td>رسید انبار ۲۱۵</td><td>نود «به‌روزرسانی موجودی»</td><td>اجرای گردش‌کار شکست خورد: کالا در انبار مقصد تعریف نشده</td><td>۵ آبان، ۰۷:۵۰</td><td class="row"><button class="btn primary">تلاش دوباره</button><a>جزئیات</a></td></tr>
       </tbody>
     </table></div>
   </div>
@@ -356,7 +399,7 @@ td a, .link { color: var(--accent); text-decoration: none; cursor: pointer; }
       </tbody>
     </table></div>
   </div>
-  <div class="callout">ابزار خود موتور (Cockpit) فقط برای عیب‌یابی مدیر فنی است و از طریق تونل یا پراکسی محدود باز می‌شود. کاربر عادی آن را نمی‌بیند.</div>
+  <div class="callout">ابزار خود Camunda (Operate و Tasklist، انگلیسی) فقط برای عیب‌یابی مدیر فنی است و از طریق پراکسی محدود باز می‌شود. خطاهای هر دو سازنده این‌جا فارسی و یک‌جا دیده می‌شوند.</div>
 </section>
 
 <!-- ============ اتصال به منو ============ -->
@@ -401,6 +444,7 @@ td a, .link { color: var(--accent); text-decoration: none; cursor: pointer; }
     ['instances', 'نمونه‌ها', '۴۷', ''],
     ['instance', 'جزئیات نمونه', '', ''],
     ['processes', 'فرایندها', '۵', 'طراحی'],
+    ['new', 'فرایند تازه', '', ''],
     ['designer', 'طراح فرایند', '', ''],
     ['menu', 'اتصال به منو', '', ''],
     ['monitor', 'پایش و خطاها', '۲', 'مدیر فنی']
