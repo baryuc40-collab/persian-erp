@@ -1,0 +1,500 @@
+<title>میز کار فرایند</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700&display=swap">
+<style>
+/* Layout: NocoBase shell. Dark top bar, side menu on the inline-start (right in RTL), white blocks on a cool grey page. */
+:root {
+  --page: #f2f4f7; --block: #ffffff; --ink: #1d2433; --muted: #66708a; --line: #e4e8ef;
+  --nav: #0b1730; --nav-ink: #c9d3e6; --nav-active: #1f3157;
+  --accent: #1f6feb; --accent-soft: #e8f0fe;
+  --ok: #1a8a4a; --ok-soft: #e3f5ea; --warn: #b26a00; --warn-soft: #fff3dc; --bad: #c93c37; --bad-soft: #fde8e7;
+  --done-path: #6b7896; --canvas: #fbfcfe;
+  --font: "Vazirmatn", Tahoma, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --page: #0e131c; --block: #161d29; --ink: #e5e9f2; --muted: #95a0b8; --line: #263043;
+  --nav: #070d18; --nav-ink: #b6c1d6; --nav-active: #1b2a48;
+  --accent: #5b9bff; --accent-soft: #1a2a47;
+  --ok: #4cc27c; --ok-soft: #12301f; --warn: #f0a73a; --warn-soft: #33270f; --bad: #ff7a73; --bad-soft: #3a1918;
+  --done-path: #8f9bb6; --canvas: #121925; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --page: #0e131c; --block: #161d29; --ink: #e5e9f2; --muted: #95a0b8; --line: #263043;
+  --nav: #070d18; --nav-ink: #b6c1d6; --nav-active: #1b2a48;
+  --accent: #5b9bff; --accent-soft: #1a2a47;
+  --ok: #4cc27c; --ok-soft: #12301f; --warn: #f0a73a; --warn-soft: #33270f; --bad: #ff7a73; --bad-soft: #3a1918;
+  --done-path: #8f9bb6; --canvas: #121925; color-scheme: dark }
+
+* { box-sizing: border-box; }
+body { background: var(--page); color: var(--ink); font-family: var(--font); font-size: 14px; line-height: 1.7; }
+.shell { direction: rtl; }
+.topbar { background: var(--nav); color: var(--nav-ink); padding-block: 0; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; align-items: center; gap: 6px; min-height: 48px; flex-wrap: wrap; }
+.brand { font-weight: 700; color: #fff; margin-inline-end: 14px; white-space: nowrap; }
+.topbar .item { padding: 6px 12px; border-radius: 6px; color: var(--nav-ink); white-space: nowrap; }
+.topbar .item.on { background: var(--nav-active); color: #fff; }
+.topbar .spacer { flex: 1; }
+.topbar .user { font-size: 13px; opacity: .85; }
+.note { background: var(--accent-soft); color: var(--ink); padding-block: 8px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); font-size: 13px; border-bottom: 1px solid var(--line); }
+.layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 80vh; }
+.side { background: var(--block); border-inline-end: 1px solid var(--line); padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; }
+.side .group { font-size: 12px; color: var(--muted); padding: 8px 12px 4px; letter-spacing: .02em; }
+.side button { all: unset; cursor: pointer; padding: 8px 12px; border-radius: 6px; display: flex; justify-content: space-between; gap: 8px; color: var(--ink); }
+.side button:hover { background: var(--page); }
+.side button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+.side button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.side .count { font-size: 12px; background: var(--page); color: var(--muted); border-radius: 10px; padding: 0 8px; font-variant-numeric: tabular-nums; }
+.side .count.bad { background: var(--bad-soft); color: var(--bad); }
+main > section { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+main { padding-block: 16px 32px; padding-inline: 20px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.pagehead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+h1 { font-size: 20px; margin: 0; text-wrap: balance; }
+h2 { font-size: 15px; margin: 0; }
+.sub { color: var(--muted); font-size: 13px; }
+.block { background: var(--block); border: 1px solid var(--line); border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.blockhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.grid-main { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.kpi { background: var(--block); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+.kpi .v { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kpi .l { color: var(--muted); font-size: 13px; }
+.kpi.bad .v { color: var(--bad); } .kpi.warn .v { color: var(--warn); }
+.btn { all: unset; cursor: pointer; border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; font-size: 13px; background: var(--block); color: var(--ink); white-space: nowrap; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.danger { color: var(--bad); border-color: var(--bad); }
+.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th { text-align: start; font-weight: 500; color: var(--muted); background: var(--page); padding: 8px 10px; white-space: nowrap; }
+td { padding: 9px 10px; border-top: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
+td a, .link { color: var(--accent); text-decoration: none; cursor: pointer; }
+.pill { display: inline-block; border-radius: 10px; padding: 0 9px; font-size: 12px; line-height: 20px; white-space: nowrap; }
+.pill.ok { background: var(--ok-soft); color: var(--ok); } .pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); } .pill.run { background: var(--accent-soft); color: var(--accent); }
+.pill.mute { background: var(--page); color: var(--muted); }
+.mono { font-family: var(--mono); font-size: 12px; direction: ltr; unicode-bidi: isolate; }
+.diagram { overflow-x: auto; background: var(--canvas); border: 1px solid var(--line); border-radius: 6px; direction: ltr; }
+.diagram svg { display: block; min-width: 640px; width: 100%; height: auto; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-inline-end: 5px; vertical-align: -1px; }
+.timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.timeline li { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 10px; padding-block: 6px; }
+.timeline .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--done-path); margin-top: 7px; }
+.timeline .dot.now { background: var(--ok); box-shadow: 0 0 0 4px var(--ok-soft); }
+.timeline .t { color: var(--muted); font-size: 12px; }
+.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; font-size: 13px; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; }
+.bars { display: flex; flex-direction: column; gap: 8px; }
+.bar { display: grid; grid-template-columns: 110px minmax(0, 1fr) 44px; gap: 10px; align-items: center; font-size: 13px; }
+.bar .track { height: 10px; background: var(--page); border-radius: 5px; overflow: hidden; }
+.bar .fill { height: 100%; background: var(--accent); border-radius: 5px; }
+.bar .n { text-align: end; font-variant-numeric: tabular-nums; color: var(--muted); }
+.steps { display: flex; gap: 0; border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; }
+.steps span { padding: 7px 14px; font-size: 13px; white-space: nowrap; border-inline-end: 1px solid var(--line); color: var(--muted); }
+.steps span.on { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+.steps span:last-child { border-inline-end: 0; }
+.designer { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--block); }
+.designer .canvas { position: relative; min-width: 0; background-color: var(--canvas); background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 16px 16px; }
+.palette { position: absolute; inset-inline-end: 10px; top: 10px; display: flex; flex-direction: column; gap: 4px; background: var(--block); border: 1px solid var(--line); border-radius: 6px; padding: 4px; }
+.palette span { width: 28px; height: 28px; display: grid; place-items: center; font-size: 12px; color: var(--muted); border-radius: 4px; }
+.palette span:hover { background: var(--page); }
+.props { border-inline-start: 1px solid var(--line); padding: 14px; display: flex; flex-direction: column; gap: 12px; font-size: 13px; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label { color: var(--muted); font-size: 12px; }
+.fake-input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; background: var(--block); display: flex; justify-content: space-between; gap: 8px; }
+.fake-input .caret { color: var(--muted); }
+.check { display: flex; gap: 8px; align-items: center; }
+.check b { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--accent); background: var(--accent); display: inline-block; }
+.check b.off { background: transparent; border-color: var(--line); }
+.lint { font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
+.tree { font-size: 13px; display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+.tree div { padding: 3px 8px; border-radius: 4px; }
+.tree .sel { background: var(--accent-soft); color: var(--accent); }
+.tree .new { color: var(--ok); }
+.callout { border: 1px dashed var(--line); border-radius: 6px; padding: 10px 12px; color: var(--muted); font-size: 13px; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.tabs span { padding: 6px 12px; font-size: 13px; color: var(--muted); border-bottom: 2px solid transparent; }
+.tabs span.on { color: var(--accent); border-color: var(--accent); }
+.mobile-nav { display: none; }
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .side { display: none; }
+  .mobile-nav { display: flex; gap: 6px; overflow-x: auto; padding-block: 8px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); background: var(--block); border-bottom: 1px solid var(--line); }
+  .mobile-nav button { all: unset; cursor: pointer; white-space: nowrap; padding: 4px 10px; border-radius: 14px; border: 1px solid var(--line); font-size: 13px; }
+  .mobile-nav button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+  main { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid2, .grid-main { grid-template-columns: minmax(0, 1fr); }
+  .designer { grid-template-columns: minmax(0, 1fr); }
+  .props { border-inline-start: 0; border-top: 1px solid var(--line); }
+  .topbar .item.hide-sm { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) { .pulse { animation: pulse 1.6s ease-in-out infinite; } }
+@keyframes pulse { 50% { stroke-opacity: .35; } }
+</style>
+
+<div class="shell">
+  <div class="topbar">
+    <span class="brand">ERP فارسی</span>
+    <span class="item hide-sm">انبار</span>
+    <span class="item hide-sm">خرید</span>
+    <span class="item hide-sm">مالی</span>
+    <span class="item on">مدیریت فرایند</span>
+    <span class="spacer"></span>
+    <span class="user">سارا احمدی · مدیر فرایند</span>
+  </div>
+  <div class="note">ماکاپ طرح EPIC-021: بعد از اتصال موتور BPMN (Operaton، سازگار با Camunda 7) این صفحه‌ها در منوی «مدیریت فرایند» NocoBase دیده می‌شوند. داده‌ها نمونه‌اند.</div>
+  <nav class="mobile-nav" id="mnav" aria-label="صفحه‌ها"></nav>
+
+  <div class="layout">
+    <nav class="side" id="snav" aria-label="منوی مدیریت فرایند"></nav>
+    <main>
+
+<!-- ============ داشبورد ============ -->
+<section id="dashboard" data-title="داشبورد فرایندها">
+  <div class="pagehead"><h1>داشبورد فرایندها</h1><span class="sub">به‌روزشده: ۵ آبان ۱۴۰۵، ۱۰:۴۲ · ۳۰ ثانیه پیش</span></div>
+  <div class="kpis">
+    <div class="kpi"><span class="v">۴۷</span><span class="l">نمونه‌ی در جریان</span></div>
+    <div class="kpi"><span class="v">۲۳</span><span class="l">کار انسانی باز</span></div>
+    <div class="kpi warn"><span class="v">۵</span><span class="l">کار دیرکرده</span></div>
+    <div class="kpi bad"><span class="v">۲</span><span class="l">خطای فرایند باز</span></div>
+  </div>
+  <div class="block">
+    <div class="blockhead"><h2>فرایندها</h2><span class="sub">برای دیدن نمونه‌ها روی نام فرایند بزنید</span></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>فرایند</th><th>نسخه‌ی مستقر</th><th>در جریان</th><th>تمام‌شده (۳۰ روز)</th><th>میانگین مدت</th><th>دیرکرده</th><th>خطا</th></tr></thead>
+      <tbody>
+        <tr><td><a data-go="instances">درخواست خرید</a></td><td>۳ <span class="sub">(۴ نمونه روی نسخه‌ی ۲)</span></td><td>۱۹</td><td>۱۶۴</td><td>۱ روز و ۶ ساعت</td><td><span class="pill warn">۳</span></td><td><span class="pill bad">۱</span></td></tr>
+        <tr><td><a data-go="instances">مرخصی کارکنان</a></td><td>۱</td><td>۱۲</td><td>۲۰۸</td><td>۵ ساعت</td><td><span class="pill warn">۲</span></td><td><span class="pill mute">۰</span></td></tr>
+        <tr><td><a data-go="instances">تأیید پرداخت</a></td><td>۲</td><td>۹</td><td>۷۱</td><td>۲ روز</td><td><span class="pill mute">۰</span></td><td><span class="pill bad">۱</span></td></tr>
+        <tr><td><a data-go="instances">ورود کالا به انبار</a></td><td>۱</td><td>۷</td><td>۹۵</td><td>۳ ساعت</td><td><span class="pill mute">۰</span></td><td><span class="pill mute">۰</span></td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <div class="grid2">
+    <div class="block">
+      <div class="blockhead"><h2>گلوگاه‌ها: میانگین انتظار هر گام</h2><span class="sub">۳۰ روز اخیر</span></div>
+      <div class="bars">
+        <div class="bar"><span>تأیید مدیر خرید</span><div class="track"><div class="fill" style="width:92%"></div></div><span class="n">۲۲ س</span></div>
+        <div class="bar"><span>تأیید مالی</span><div class="track"><div class="fill" style="width:58%"></div></div><span class="n">۱۴ س</span></div>
+        <div class="bar"><span>تأیید سرپرست</span><div class="track"><div class="fill" style="width:17%"></div></div><span class="n">۴ س</span></div>
+        <div class="bar"><span>ثبت سفارش</span><div class="track"><div class="fill" style="width:2%"></div></div><span class="n">۲ د</span></div>
+      </div>
+    </div>
+    <div class="block">
+      <div class="blockhead"><h2>شروع و پایان روزانه</h2><span class="sub">۷ روز اخیر</span></div>
+      <svg viewBox="0 0 360 150" direction="ltr" role="img" aria-label="نمودار ستونی شروع و پایان نمونه‌ها در هفت روز" style="width:100%;height:auto">
+        <g font-family="Vazirmatn, Tahoma, sans-serif" font-size="10" fill="var(--muted)">
+          <line x1="30" y1="120" x2="350" y2="120" stroke="var(--line)"/>
+          <line x1="30" y1="70" x2="350" y2="70" stroke="var(--line)" stroke-dasharray="2 3"/>
+          <line x1="30" y1="20" x2="350" y2="20" stroke="var(--line)" stroke-dasharray="2 3"/>
+          <text x="24" y="123" text-anchor="end">۰</text><text x="24" y="73" text-anchor="end">۲۰</text><text x="24" y="23" text-anchor="end">۴۰</text>
+        </g>
+        <g id="chartbars"></g>
+      </svg>
+      <div class="legend"><span><i style="background:var(--accent)"></i>شروع‌شده</span><span><i style="background:var(--done-path)"></i>تمام‌شده</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ طراح ============ -->
+<section id="designer" data-title="طراح فرایند" hidden>
+  <div class="pagehead"><h1>طراح فرایند · درخواست خرید</h1>
+    <div class="row"><span class="pill mute">پیش‌نویس، نسخه‌ی ۴</span><button class="btn">ذخیره‌ی پیش‌نویس</button><button class="btn">بررسی</button><button class="btn primary">استقرار</button></div></div>
+  <div class="steps" aria-label="گام‌های طراحی"><span class="on">۱. مدل</span><span>۲. داده</span><span>۳. فرم‌ها</span><span>۴. مجریان</span><span>۵. قواعد و موعد</span><span>۶. منو</span></div>
+  <div class="designer">
+    <div class="canvas">
+      <div class="palette" aria-hidden="true"><span>○</span><span>▭</span><span>◇</span><span>◎</span><span>⌁</span></div>
+      <div class="diagram" style="border:0;background:transparent" id="d-designer"></div>
+    </div>
+    <aside class="props">
+      <h2>کار انسانی: تأیید مدیر</h2>
+      <div class="field"><label>نام</label><div class="fake-input">تأیید مدیر خرید</div></div>
+      <div class="field"><label>مجری (نقش NocoBase)</label><div class="fake-input"><span>مدیر خرید <span class="mono">purchase_manager</span></span><span class="caret">▾</span></div></div>
+      <div class="field"><label>فرم کار</label><div class="fake-input"><span>فرم NocoBase: «بررسی درخواست خرید»</span><span class="caret">▾</span></div></div>
+      <div class="field"><label>فیلدهای قابل ویرایش رکورد</label>
+        <div class="check"><b></b>مبلغ تأییدشده</div><div class="check"><b></b>یادداشت مدیر</div><div class="check"><b class="off"></b>شرح کالا</div></div>
+      <div class="field"><label>موعد</label><div class="fake-input"><span>۲ روز کاری پس از شروع گام</span><span class="caret">▾</span></div></div>
+      <div class="field"><label>اگر موعد گذشت</label><div class="fake-input"><span>اعلان به سرپرست و ارجاع</span><span class="caret">▾</span></div></div>
+      <div class="lint">
+        <span class="pill ok">مجری همه‌ی کارهای انسانی تعیین شده است</span>
+        <span class="pill ok">کار سرویس «ثبت سفارش» گردش‌کار فعال دارد</span>
+        <span class="pill warn">کار سرویس «ثبت رد» هنوز گردش‌کار ندارد</span>
+      </div>
+    </aside>
+  </div>
+  <div class="callout">ویرایشگر bpmn-js با منوهای فارسی. خود بوم چپ‌به‌راست می‌ماند تا جهت جریان BPMN حفظ شود؛ پنل‌ها راست‌به‌چپ‌اند. نقش، فرم و گردش‌کار از فهرست‌های خود NocoBase انتخاب می‌شوند، نه با تایپ نام.</div>
+</section>
+
+<!-- ============ فرایندها ============ -->
+<section id="processes" data-title="فرایندها" hidden>
+  <div class="pagehead"><h1>فرایندها</h1><button class="btn primary">فرایند تازه</button></div>
+  <div class="block">
+    <div class="tablewrap"><table>
+      <thead><tr><th>فرایند</th><th>کلید</th><th>مجموعه</th><th>منو</th><th>نسخه‌ها و نمونه‌های در جریان</th><th>وضعیت</th><th></th></tr></thead>
+      <tbody>
+        <tr><td>درخواست خرید</td><td class="mono">purchase_request</td><td>درخواست‌های خرید</td><td>خرید</td><td>نسخه‌ی ۳: ۱۵ · نسخه‌ی ۲: ۴ · نسخه‌ی ۱: ۰</td><td><span class="pill ok">مستقر</span> <span class="pill mute">پیش‌نویس ۴</span></td><td class="row"><a data-go="designer">ویرایش</a><a data-go="menu">اتصال به منو</a><a>مهاجرت نمونه‌ها</a></td></tr>
+        <tr><td>مرخصی کارکنان</td><td class="mono">leave_request</td><td>درخواست‌های مرخصی</td><td>منابع انسانی</td><td>نسخه‌ی ۱: ۱۲</td><td><span class="pill ok">مستقر</span></td><td class="row"><a data-go="designer">ویرایش</a><a data-go="menu">اتصال به منو</a></td></tr>
+        <tr><td>تأیید پرداخت</td><td class="mono">payment_approval</td><td>اسناد پرداخت</td><td>مالی</td><td>نسخه‌ی ۲: ۹</td><td><span class="pill ok">مستقر</span></td><td class="row"><a data-go="designer">ویرایش</a><a data-go="menu">اتصال به منو</a></td></tr>
+        <tr><td>ورود کالا به انبار</td><td class="mono">goods_receipt</td><td>رسیدهای انبار</td><td>انبار</td><td>نسخه‌ی ۱: ۷</td><td><span class="pill ok">مستقر</span></td><td class="row"><a data-go="designer">ویرایش</a><a data-go="menu">اتصال به منو</a></td></tr>
+        <tr><td>قرارداد تأمین‌کننده</td><td class="mono">supplier_contract</td><td>قراردادها</td><td>—</td><td>—</td><td><span class="pill mute">پیش‌نویس ۱</span></td><td class="row"><a data-go="designer">ویرایش</a></td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <div class="callout">نمونه‌های در جریان روی نسخه‌ی قدیم می‌مانند. «مهاجرت نمونه‌ها» با پیش‌نمایش آن‌ها را به نسخه‌ی تازه می‌برد. این رفتار روی موتور آزمایشی دیده شد: دو نسخه با ۵ و ۷ نمونه کنار هم.</div>
+</section>
+
+<!-- ============ نمونه‌ها ============ -->
+<section id="instances" data-title="نمونه‌ها" hidden>
+  <div class="pagehead"><h1>نمونه‌های فرایند</h1><span class="sub">۱۹ نمونه‌ی در جریان · درخواست خرید</span></div>
+  <div class="block">
+    <div class="row"><span class="pill run">فرایند: درخواست خرید</span><span class="pill mute">وضعیت: در جریان</span><span class="pill mute">گام: همه</span><span class="pill mute">موعد: همه</span><button class="btn">خروجی اکسل</button></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>رکورد</th><th>گام فعلی</th><th>مسئول فعلی</th><th>شروع</th><th>عمر</th><th>موعد</th><th>نسخه</th><th>وضعیت</th></tr></thead>
+      <tbody>
+        <tr><td><a data-go="instance">درخواست خرید ۱۴۰۵-۰۴۲ · لپ‌تاپ</a></td><td>تأیید مدیر خرید</td><td>گروه مدیر خرید</td><td>۳ آبان، ۰۹:۱۲</td><td>۲ روز</td><td><span class="pill warn">امروز</span></td><td>۳</td><td><span class="pill run">در جریان</span></td></tr>
+        <tr><td><a data-go="instance">درخواست خرید ۱۴۰۵-۰۴۱ · صندلی اداری</a></td><td>تأیید مالی</td><td>رضا کریمی</td><td>۲ آبان، ۱۴:۳۰</td><td>۳ روز</td><td><span class="pill bad">۱ روز گذشته</span></td><td>۳</td><td><span class="pill run">در جریان</span></td></tr>
+        <tr><td><a data-go="instance">درخواست خرید ۱۴۰۵-۰۳۹ · پرینتر</a></td><td>ثبت سفارش</td><td>— (کار سرویس)</td><td>۱ آبان، ۱۱:۰۵</td><td>۴ روز</td><td>—</td><td>۳</td><td><span class="pill bad">خطا</span></td></tr>
+        <tr><td><a data-go="instance">درخواست خرید ۱۴۰۵-۰۳۸ · کاغذ A4</a></td><td>تأیید مدیر خرید</td><td>گروه مدیر خرید</td><td>۱ آبان، ۰۸:۴۰</td><td>۴ روز</td><td><span class="pill bad">۲ روز گذشته</span></td><td>۲</td><td><span class="pill run">در جریان</span></td></tr>
+        <tr><td><a data-go="instance">درخواست خرید ۱۴۰۵-۰۳۶ · مانیتور</a></td><td>تأیید سرپرست</td><td>مریم صادقی</td><td>۳۰ مهر، ۱۶:۲۰</td><td>۵ روز</td><td><span class="pill ok">۳ روز مانده</span></td><td>۳</td><td><span class="pill mute">معلق</span></td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <div class="block">
+    <div class="blockhead"><h2>کجا هستند؟ تعداد نمونه روی هر گام</h2><span class="sub">نسخه‌ی ۳ · حالت «الان» · <a class="link">حالت تاریخچه (نقشه‌ی حرارتی)</a></span></div>
+    <div class="diagram" id="d-stats"></div>
+    <div class="legend"><span><i style="background:var(--accent)"></i>تعداد نمونه‌ی منتظر روی گام</span><span><i style="background:var(--bad)"></i>خطای باز</span></div>
+  </div>
+</section>
+
+<!-- ============ جزئیات نمونه ============ -->
+<section id="instance" data-title="جزئیات نمونه" hidden>
+  <div class="pagehead"><h1>درخواست خرید ۱۴۰۵-۰۴۱ · صندلی اداری</h1>
+    <div class="row"><span class="pill run">در جریان</span><button class="btn">واگذاری کار</button><button class="btn">تعلیق</button><button class="btn danger">لغو نمونه</button></div></div>
+  <div class="block">
+    <div class="blockhead"><h2>گردش فرایند</h2><span class="sub">نسخه‌ی ۳ · کلید کسب‌وکار <span class="mono">purchase_requests:41</span></span></div>
+    <div class="diagram" id="d-instance"></div>
+    <div class="legend"><span><i style="background:var(--done-path)"></i>طی‌شده</span><span><i style="background:var(--ok)"></i>گام فعلی</span><span><i style="background:var(--line)"></i>هنوز نرسیده</span></div>
+  </div>
+  <div class="grid-main">
+    <div class="block">
+      <h2>خط زمانی</h2>
+      <ol class="timeline">
+        <li><span class="dot"></span><div><b>شروع شد</b> · علی رضایی درخواست را ثبت کرد<div class="t">۲ آبان ۱۴۰۵، ۱۴:۳۰</div></div></li>
+        <li><span class="dot"></span><div><b>تأیید سرپرست</b> · مریم صادقی تأیید کرد: «لازم است، صندلی قبلی شکسته»<div class="t">۲ آبان، ۱۶:۰۵ · انتظار ۱ ساعت و ۳۵ دقیقه</div></div></li>
+        <li><span class="dot"></span><div><b>تأیید مدیر خرید</b> · کار را سارا احمدی برداشت و تأیید کرد. مبلغ تأییدشده ۴۸٬۰۰۰٬۰۰۰ ریال<div class="t">۳ آبان، ۱۰:۲۰ · انتظار ۱۸ ساعت</div></div></li>
+        <li><span class="dot now"></span><div><b>تأیید مالی</b> · سپرده به رضا کریمی · موعد ۴ آبان گذشته است<div class="t">از ۳ آبان، ۱۰:۲۰ · ۲ روز و ۰ ساعت</div></div></li>
+      </ol>
+      <div class="callout">هر خط از لاگ ممیزی <span class="mono">bpm_events</span> با کاربر واقعی NocoBase می‌آید. لاگ خود موتور همه را به نام کاربر سرویس ثبت می‌کند.</div>
+    </div>
+    <div class="block">
+      <h2>رکورد مرتبط</h2>
+      <dl class="kv">
+        <dt>شرح کالا</dt><dd>صندلی اداری ارگونومیک</dd>
+        <dt>مبلغ</dt><dd>۴۸٬۰۰۰٬۰۰۰ ریال</dd>
+        <dt>درخواست‌دهنده</dt><dd>علی رضایی · واحد فروش</dd>
+        <dt>وضعیت رکورد</dt><dd>در انتظار تأیید مالی</dd>
+      </dl>
+      <h2>متغیرهای فرایند</h2>
+      <dl class="kv">
+        <dt><span class="mono">recordId</span></dt><dd class="mono">41</dd>
+        <dt><span class="mono">approved</span></dt><dd class="mono">true</dd>
+        <dt><span class="mono">completedBy</span></dt><dd class="mono">user:17</dd>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<!-- ============ صندوق کار ============ -->
+<section id="inbox" data-title="صندوق کار" hidden>
+  <div class="pagehead"><h1>صندوق کار</h1><button class="btn">تازه‌سازی</button></div>
+  <div class="block">
+    <div class="tabs"><span class="on">کارهای من (۴)</span><span>کارهای گروه من (۷)</span><span>انجام‌شده‌ها</span><span>درخواست‌های من</span></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>کار</th><th>فرایند</th><th>رکورد</th><th>از</th><th>موعد</th><th></th></tr></thead>
+      <tbody>
+        <tr><td><a>تأیید مالی</a></td><td>درخواست خرید</td><td>۱۴۰۵-۰۴۱ · صندلی اداری</td><td>۳ آبان، ۱۰:۲۰</td><td><span class="pill bad">۱ روز گذشته</span></td><td><button class="btn primary">باز کردن</button></td></tr>
+        <tr><td><a>تأیید مالی</a></td><td>تأیید پرداخت</td><td>سند پرداخت ۸۸۲</td><td>۴ آبان، ۰۹:۰۰</td><td><span class="pill warn">امروز</span></td><td><button class="btn primary">باز کردن</button></td></tr>
+        <tr><td><a>بررسی مدارک</a></td><td>قرارداد تأمین‌کننده</td><td>شرکت پارس‌ابزار</td><td>۴ آبان، ۱۵:۴۰</td><td><span class="pill ok">۲ روز مانده</span></td><td><button class="btn primary">باز کردن</button></td></tr>
+        <tr><td><a>تأیید مرخصی</a></td><td>مرخصی کارکنان</td><td>نیما مرادی · ۳ روز</td><td>۵ آبان، ۰۸:۱۵</td><td><span class="pill ok">۱ روز مانده</span></td><td><button class="btn primary">باز کردن</button></td></tr>
+      </tbody>
+    </table></div>
+    <div class="callout">«کارهای گروه من» کارهایی است که هنوز کسی برنداشته؛ با «برداشتن» به «کارهای من» می‌آید. «درخواست‌های من» فرایندهایی است که خود کاربر شروع کرده، با گام فعلی و دکمه‌ی «پیگیری».</div>
+  </div>
+</section>
+
+<!-- ============ پایش ============ -->
+<section id="monitor" data-title="پایش و خطاها" hidden>
+  <div class="pagehead"><h1>پایش و خطاها</h1><span class="sub">فقط مدیر فنی</span></div>
+  <div class="kpis">
+    <div class="kpi"><span class="v" style="color:var(--ok)">سالم</span><span class="l">موتور Operaton 2.1.5 · <span class="mono">/actuator/health</span></span></div>
+    <div class="kpi"><span class="v">۳ ثانیه</span><span class="l">آخرین پرسش موفق Worker</span></div>
+    <div class="kpi"><span class="v">۰</span><span class="l">در صف شروع (outbox)</span></div>
+    <div class="kpi bad"><span class="v">۲</span><span class="l">خطای فرایند باز</span></div>
+  </div>
+  <div class="block">
+    <div class="blockhead"><h2>خطاهای فرایند (incident)</h2><button class="btn">تلاش دوباره‌ی همه</button></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>فرایند</th><th>رکورد</th><th>گام</th><th>پیام</th><th>زمان</th><th></th></tr></thead>
+      <tbody>
+        <tr><td>درخواست خرید</td><td><a data-go="instance">۱۴۰۵-۰۳۹ · پرینتر</a></td><td>ثبت سفارش</td><td>گردش‌کار «ثبت سفارش» شکست خورد: انبار در دسترس نیست</td><td>۴ آبان، ۲۲:۱۴</td><td class="row"><button class="btn primary">تلاش دوباره</button><a>جزئیات</a></td></tr>
+        <tr><td>تأیید پرداخت</td><td>سند پرداخت ۸۷۹</td><td>ثبت سند</td><td>فیلد «حساب مقصد» خالی است</td><td>۵ آبان، ۰۷:۵۰</td><td class="row"><button class="btn primary">تلاش دوباره</button><a>جزئیات</a></td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <div class="block">
+    <div class="blockhead"><h2>لاگ رخدادها</h2><span class="sub">bpm_events · قابل فیلتر و خروجی</span></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>زمان</th><th>کاربر</th><th>اکشن</th><th>فرایند / رکورد</th><th>نتیجه</th><th>شناسه‌ی درخواست</th></tr></thead>
+      <tbody>
+        <tr><td>۵ آبان، ۱۰:۳۱</td><td>سارا احمدی</td><td>واگذاری کار</td><td>درخواست خرید ۰۴۱</td><td><span class="pill ok">موفق</span></td><td class="mono">ec6ff7d7</td></tr>
+        <tr><td>۵ آبان، ۰۹:۵۸</td><td>سیستم (Worker)</td><td>کار سرویس: ثبت سفارش</td><td>درخواست خرید ۰۳۷</td><td><span class="pill ok">موفق</span></td><td class="mono">a19b03c2</td></tr>
+        <tr><td>۵ آبان، ۰۹:۴۰</td><td>مدیر سیستم</td><td>استقرار مدل</td><td>تأیید پرداخت · نسخه‌ی ۲</td><td><span class="pill ok">موفق</span></td><td class="mono">5d2e88f0</td></tr>
+        <tr><td>۴ آبان، ۲۲:۱۴</td><td>سیستم (Worker)</td><td>کار سرویس: ثبت سفارش</td><td>درخواست خرید ۰۳۹</td><td><span class="pill bad">شکست، ۰ تلاش مانده</span></td><td class="mono">77c1e0aa</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <div class="callout">ابزار خود موتور (Cockpit) فقط برای عیب‌یابی مدیر فنی است و از طریق تونل یا پراکسی محدود باز می‌شود. کاربر عادی آن را نمی‌بیند.</div>
+</section>
+
+<!-- ============ اتصال به منو ============ -->
+<section id="menu" data-title="اتصال به منو" hidden>
+  <div class="pagehead"><h1>اتصال «درخواست خرید» به منو</h1><span class="sub">گام ۶ طراح</span></div>
+  <div class="grid2">
+    <div class="block">
+      <h2>۱. منوی مقصد</h2>
+      <div class="tree">
+        <div>انبار</div>
+        <div class="sel">خرید</div>
+        <div class="new" style="padding-inline-start:24px">+ درخواست خرید تازه</div>
+        <div class="new" style="padding-inline-start:24px">+ درخواست‌های خرید من</div>
+        <div class="new" style="padding-inline-start:24px">+ کارتابل خرید</div>
+        <div style="padding-inline-start:24px">سفارش‌های خرید</div>
+        <div>مالی</div>
+        <div>مدیریت فرایند</div>
+      </div>
+    </div>
+    <div class="block">
+      <h2>۲. صفحه‌هایی که ساخته می‌شوند</h2>
+      <div class="check"><b></b>«درخواست خرید تازه»: فرم ساخت رکورد؛ ذخیره، فرایند را شروع می‌کند</div>
+      <div class="check"><b></b>«درخواست‌های خرید من»: جدول با ستون «وضعیت فرایند» و دکمه‌ی «پیگیری»</div>
+      <div class="check"><b></b>«کارتابل خرید»: صندوق کار فیلترشده روی همین فرایند</div>
+      <div class="check"><b class="off"></b>اکشن «گردش فرایند» روی صفحه‌ی «سفارش‌های خرید»</div>
+      <div class="field"><label>چه کسانی می‌بینند</label><div class="fake-input"><span>درخواست‌دهنده‌ی خرید، مدیر خرید</span><span class="caret">▾</span></div></div>
+      <div class="row"><button class="btn primary">ساخت صفحه‌ها</button><button class="btn">انصراف</button></div>
+      <div class="callout">صفحه‌ها با بلوک‌های عادی NocoBase ساخته می‌شوند و بعد مثل هر صفحه‌ی دیگری قابل ویرایش‌اند.</div>
+    </div>
+  </div>
+</section>
+
+    </main>
+  </div>
+</div>
+
+<script>
+(function () {
+  var pages = [
+    ['dashboard', 'داشبورد فرایندها', '', 'نما'],
+    ['inbox', 'صندوق کار', '۴', 'کار روزانه'],
+    ['instances', 'نمونه‌ها', '۴۷', ''],
+    ['instance', 'جزئیات نمونه', '', ''],
+    ['processes', 'فرایندها', '۵', 'طراحی'],
+    ['designer', 'طراح فرایند', '', ''],
+    ['menu', 'اتصال به منو', '', ''],
+    ['monitor', 'پایش و خطاها', '۲', 'مدیر فنی']
+  ];
+  var snav = document.getElementById('snav'), mnav = document.getElementById('mnav');
+  pages.forEach(function (p) {
+    if (p[3]) { var g = document.createElement('div'); g.className = 'group'; g.textContent = p[3]; snav.appendChild(g); }
+    var b = document.createElement('button'); b.type = 'button'; b.dataset.go = p[0]; b.setAttribute('role', 'tab');
+    b.innerHTML = '<span>' + p[1] + '</span>' + (p[2] ? '<span class="count' + (p[0] === 'monitor' ? ' bad' : '') + '">' + p[2] + '</span>' : '');
+    snav.appendChild(b);
+    var m = document.createElement('button'); m.type = 'button'; m.dataset.go = p[0]; m.textContent = p[1]; mnav.appendChild(m);
+  });
+  function show(id) {
+    if (!document.getElementById(id)) id = 'dashboard';
+    document.querySelectorAll('main > section').forEach(function (s) { s.hidden = s.id !== id; });
+    document.querySelectorAll('[role=tab], .mobile-nav button').forEach(function (b) { b.setAttribute('aria-selected', b.dataset.go === id ? 'true' : 'false'); });
+    try { localStorage.setItem('bpm-mock-page', id); } catch (e) {}
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('[data-go]'); if (!t) return;
+    e.preventDefault(); show(t.dataset.go); window.scrollTo(0, 0);
+  });
+  var start = (location.hash || '').slice(1);
+  if (!start) { try { start = localStorage.getItem('bpm-mock-page') || ''; } catch (e) {} }
+  show(start || 'dashboard');
+
+  // Purchase-request diagram (same model as bpmn/purchase-request.bpmn, with a supervisor and finance step).
+  var N = {
+    start: { x: 30, y: 128, t: 'start' },
+    sup: { x: 90, y: 106, t: 'user', n: 'تأیید سرپرست' },
+    mgr: { x: 230, y: 106, t: 'user', n: 'تأیید مدیر خرید' },
+    gw: { x: 372, y: 121, t: 'gw' },
+    fin: { x: 450, y: 30, t: 'user', n: 'تأیید مالی' },
+    order: { x: 600, y: 30, t: 'service', n: 'ثبت سفارش' },
+    done: { x: 748, y: 52, t: 'end' },
+    reject: { x: 450, y: 186, t: 'service', n: 'ثبت رد' },
+    rej: { x: 748, y: 208, t: 'end' }
+  };
+  var E = [['start', 'sup', [[66, 146], [90, 146]]], ['sup', 'mgr', [[200, 146], [230, 146]]], ['mgr', 'gw', [[340, 146], [372, 146]]],
+    ['gw', 'fin', [[397, 121], [397, 70], [450, 70]], 'تأیید'], ['fin', 'order', [[560, 70], [600, 70]]], ['order', 'done', [[710, 70], [748, 70]]],
+    ['gw', 'reject', [[397, 171], [397, 226], [450, 226]], 'رد'], ['reject', 'rej', [[560, 226], [748, 226]]]];
+  function diagram(st) {
+    st = st || {};
+    var s = '<svg viewBox="0 0 800 280" xmlns="http://www.w3.org/2000/svg" font-family="Vazirmatn, Tahoma, sans-serif">';
+    s += '<defs><marker id="ar' + st.id + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--muted)"/></marker></defs>';
+    E.forEach(function (e) {
+      var done = st.done && st.done.indexOf(e[0]) >= 0 && (st.done.indexOf(e[1]) >= 0 || (st.now === e[1]));
+      var pts = e[2].map(function (p) { return p.join(','); }).join(' ');
+      s += '<polyline points="' + pts + '" fill="none" stroke="' + (done ? 'var(--done-path)' : 'var(--muted)') + '" stroke-width="' + (done ? 3 : 1.4) + '" stroke-opacity="' + (st.done && !done ? .45 : 1) + '" marker-end="url(#ar' + st.id + ')"/>';
+      if (e[3]) { var p = e[2][1]; s += '<text x="' + (p[0] + 8) + '" y="' + (p[1] + (e[3] === 'رد' ? 18 : -6)) + '" font-size="12" fill="var(--muted)">' + e[3] + '</text>'; }
+    });
+    Object.keys(N).forEach(function (k) {
+      var n = N[k], isNow = st.now === k, isDone = st.done && st.done.indexOf(k) >= 0, dim = st.done && !isNow && !isDone;
+      var stroke = isNow ? 'var(--ok)' : (st.sel === k ? 'var(--accent)' : (isDone ? 'var(--done-path)' : 'var(--ink)'));
+      var sw = isNow || st.sel === k ? 3 : (isDone ? 2 : 1.5), op = dim ? .45 : 1, cls = isNow ? ' class="pulse"' : '';
+      var fill = isNow ? 'var(--ok-soft)' : 'var(--block)';
+      if (n.t === 'start' || n.t === 'end') {
+        s += '<circle cx="' + (n.x + 18) + '" cy="' + (n.y + 18) + '" r="18" fill="var(--block)" stroke="' + stroke + '" stroke-width="' + (n.t === 'end' ? 4 : sw) + '" opacity="' + op + '"/>';
+      } else if (n.t === 'gw') {
+        s += '<path d="M' + (n.x + 25) + ',' + n.y + ' l25,25 l-25,25 l-25,-25z" fill="var(--block)" stroke="' + stroke + '" stroke-width="' + sw + '" opacity="' + op + '"/>';
+        s += '<path d="M' + (n.x + 16) + ',' + (n.y + 16) + ' l18,18 M' + (n.x + 34) + ',' + (n.y + 16) + ' l-18,18" stroke="' + stroke + '" stroke-width="3" opacity="' + op + '"/>';
+      } else {
+        s += '<rect' + cls + ' x="' + n.x + '" y="' + n.y + '" width="110" height="80" rx="10" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + sw + '" opacity="' + op + '"/>';
+        s += '<text x="' + (n.x + 10) + '" y="' + (n.y + 18) + '" font-size="12" fill="var(--muted)" opacity="' + op + '">' + (n.t === 'user' ? '👤' : '⚙') + '</text>';
+        s += '<text x="' + (n.x + 55) + '" y="' + (n.y + 46) + '" font-size="13" text-anchor="middle" direction="rtl" fill="var(--ink)" opacity="' + op + '">' + n.n + '</text>';
+      }
+      var c = st.counts && st.counts[k];
+      if (c) {
+        var bx = n.x - 6, by = n.y + 64;
+        s += '<rect x="' + bx + '" y="' + by + '" width="26" height="20" rx="4" fill="var(--accent)"/><text x="' + (bx + 13) + '" y="' + (by + 14) + '" font-size="12" text-anchor="middle" fill="#fff">' + c + '</text>';
+      }
+      var inc = st.incidents && st.incidents[k];
+      if (inc) {
+        var ix = n.x + 90, iy = n.y + 64;
+        s += '<rect x="' + ix + '" y="' + iy + '" width="26" height="20" rx="4" fill="var(--bad)"/><text x="' + (ix + 13) + '" y="' + (iy + 14) + '" font-size="12" text-anchor="middle" fill="#fff">' + inc + '</text>';
+      }
+      if (isNow) s += '<text x="' + (n.x + 55) + '" y="' + (n.y - 8) + '" font-size="12" text-anchor="middle" direction="rtl" fill="var(--ok)">الان این‌جاست · ۲ روز</text>';
+    });
+    return s + '</svg>';
+  }
+  document.getElementById('d-stats').innerHTML = diagram({ id: 'a', counts: { sup: '۳', mgr: '۸', fin: '۶', order: '۱', reject: '' }, incidents: { order: '۱' } });
+  document.getElementById('d-instance').innerHTML = diagram({ id: 'b', done: ['start', 'sup', 'mgr', 'gw'], now: 'fin' });
+  document.getElementById('d-designer').innerHTML = diagram({ id: 'c', sel: 'mgr' });
+
+  // Daily started/completed bars, scale: 40 units = 100px (y=120 is zero).
+  var started = [14, 22, 18, 25, 9, 4, 19], finished = [11, 17, 21, 19, 12, 3, 15];
+  var days = ['شنبه', '۱شنبه', '۲شنبه', '۳شنبه', '۴شنبه', '۵شنبه', 'جمعه'];
+  var g = '', w = 16, step = 320 / 7;
+  for (var i = 0; i < 7; i++) {
+    var x = 340 - (i + 1) * step + step / 2 - w;
+    g += '<rect x="' + x + '" y="' + (120 - started[i] * 2.5) + '" width="' + (w - 2) + '" height="' + started[i] * 2.5 + '" rx="2" fill="var(--accent)"/>';
+    g += '<rect x="' + (x + w) + '" y="' + (120 - finished[i] * 2.5) + '" width="' + (w - 2) + '" height="' + finished[i] * 2.5 + '" rx="2" fill="var(--done-path)"/>';
+    g += '<text x="' + (x + w) + '" y="138" font-size="10" text-anchor="middle" fill="var(--muted)" font-family="Vazirmatn, Tahoma, sans-serif">' + days[i] + '</text>';
+  }
+  document.getElementById('chartbars').innerHTML = g;
+})();
+</script>
