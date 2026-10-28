@@ -2,9 +2,6 @@ import { Plugin } from '@nocobase/client-v2';
 import React from 'react';
 import { BPM_SETTINGS_KEY, BpmSettings } from '../client/BpmSettings';
 import { BpmTaskInboxBlockModel } from './TaskInboxBlockModel';
-import SendMessageInstruction, { MESSAGE_INSTRUCTION } from './SendMessageInstruction';
-import ServiceTaskTrigger, { SERVICE_TASK_TRIGGER } from './ServiceTaskTrigger';
-import StartProcessInstruction, { START_INSTRUCTION } from './StartProcessInstruction';
 
 export class PluginBpmClientV2 extends Plugin {
   async load() {
@@ -28,9 +25,19 @@ export class PluginBpmClientV2 extends Plugin {
           registerTrigger?: (type: string, trigger: unknown) => void;
         }
       | undefined;
-    workflow?.registerInstruction?.(START_INSTRUCTION, StartProcessInstruction);
-    workflow?.registerInstruction?.(MESSAGE_INSTRUCTION, SendMessageInstruction);
-    workflow?.registerTrigger?.(SERVICE_TASK_TRIGGER, ServiceTaskTrigger);
+    // Imported here, not at the top: these classes extend the workflow plugin's Instruction and Trigger, which the dev
+    // plugin server (yarn dev) only provides once the workflow plugin has loaded. A top-level import evaluated them
+    // too early there and the whole app stopped with «Cannot read properties of undefined (reading 'Instruction')».
+    if (workflow) {
+      const [start, message, trigger] = await Promise.all([
+        import('./StartProcessInstruction'),
+        import('./SendMessageInstruction'),
+        import('./ServiceTaskTrigger'),
+      ]);
+      workflow.registerInstruction?.(start.START_INSTRUCTION, start.default);
+      workflow.registerInstruction?.(message.MESSAGE_INSTRUCTION, message.default);
+      workflow.registerTrigger?.(trigger.SERVICE_TASK_TRIGGER, trigger.default);
+    }
 
     // The task inbox block of modern pages (STORY-082).
     this.flowEngine.registerModels({ BpmTaskInboxBlockModel });

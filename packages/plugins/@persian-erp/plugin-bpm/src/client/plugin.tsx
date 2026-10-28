@@ -3,9 +3,6 @@ import React from 'react';
 // @ts-ignore
 import pkg from '../../package.json';
 import { BpmTaskInboxBlockModel } from '../client-v2/TaskInboxBlockModel';
-import SendMessageInstruction, { MESSAGE_INSTRUCTION } from '../client-v2/SendMessageInstruction';
-import ServiceTaskTrigger, { SERVICE_TASK_TRIGGER } from '../client-v2/ServiceTaskTrigger';
-import StartProcessInstruction, { START_INSTRUCTION } from '../client-v2/StartProcessInstruction';
 import { BPM_SETTINGS_KEY, BpmSettings } from './BpmSettings';
 
 export class PluginBpmClient extends Plugin {
@@ -24,9 +21,23 @@ export class PluginBpmClient extends Plugin {
           registerTrigger?: (type: string, trigger: unknown) => void;
         }
       | undefined;
-    workflow?.registerInstruction?.(START_INSTRUCTION, StartProcessInstruction);
-    workflow?.registerInstruction?.(MESSAGE_INSTRUCTION, SendMessageInstruction);
-    workflow?.registerTrigger?.(SERVICE_TASK_TRIGGER, ServiceTaskTrigger);
+    // Imported in load(), not at the top, as in client-v2/plugin.tsx: they extend classes of the workflow plugin's
+    // client-v2. The dev plugin server (yarn dev) does not give this client that module, so there the nodes are left
+    // out of this client with a warning instead of stopping the whole app with «reading 'Instruction'».
+    if (workflow) {
+      try {
+        const [start, message, trigger] = await Promise.all([
+          import('../client-v2/StartProcessInstruction'),
+          import('../client-v2/SendMessageInstruction'),
+          import('../client-v2/ServiceTaskTrigger'),
+        ]);
+        workflow.registerInstruction?.(start.START_INSTRUCTION, start.default);
+        workflow.registerInstruction?.(message.MESSAGE_INSTRUCTION, message.default);
+        workflow.registerTrigger?.(trigger.SERVICE_TASK_TRIGGER, trigger.default);
+      } catch (error) {
+        console.warn('@persian-erp/plugin-bpm: the BPMN workflow nodes are not available in this client', error);
+      }
+    }
 
     // The task inbox block of modern pages (STORY-082).
     this.flowEngine.registerModels({ BpmTaskInboxBlockModel });
