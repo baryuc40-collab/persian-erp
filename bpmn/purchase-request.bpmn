@@ -1,43 +1,157 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" xmlns:modeler="http://camunda.org/schema/modeler/1.0" modeler:executionPlatform="Camunda Cloud" modeler:executionPlatformVersion="8.10.0" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="https://persian-erp.example/bpmn" id="defs">
+<!--
+  Purchase request, version 2 (Camunda 8). The record lives in NocoBase (purchase_requests); the process keeps its
+  key and the decisions (decision 0007, section 4). The start workflow passes recordId, amount and title.
+  1. The purchase manager approves within two days; after two days a reminder goes out and the task stays open.
+  2. Above 500,000,000 rials the finance manager approves too, with the same reminder.
+  3. NocoBase places the order; the storekeeper confirms the delivery. A short or damaged delivery goes to the
+     purchase manager to settle with the supplier and comes back to the storekeeper.
+  4. A no at either approval rejects the request.
+  Service tasks run NocoBase workflows with the «BPMN service task» event of the same topic (job type).
+-->
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" xmlns:modeler="http://camunda.org/schema/modeler/1.0" modeler:executionPlatform="Camunda Cloud" modeler:executionPlatformVersion="8.10.0" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="https://persian-erp.example/bpmn" id="defs">
   <bpmn:process id="purchase_request" name="درخواست خرید" isExecutable="true">
+    <bpmn:documentation>درخواست خرید، نسخه‌ی ۲: تأیید مدیر خرید، تأیید مالی بالای ۵۰۰٬۰۰۰٬۰۰۰ ریال، سفارش، تأیید تحویل انبار</bpmn:documentation>
     <bpmn:startEvent id="start" name="ثبت درخواست" />
-    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="approve" />
-    <bpmn:userTask id="approve" name="تأیید مدیر">
+    <bpmn:sequenceFlow id="f_start" sourceRef="start" targetRef="approve" />
+
+    <bpmn:userTask id="approve" name="تأیید مدیر خرید">
       <bpmn:extensionElements>
         <zeebe:userTask />
         <zeebe:formDefinition formId="purchase-approve" />
         <zeebe:assignmentDefinition candidateGroups="purchase_manager" />
+        <zeebe:taskSchedule dueDate="=now() + duration(&#34;P2D&#34;)" />
       </bpmn:extensionElements>
     </bpmn:userTask>
-    <bpmn:sequenceFlow id="f2" sourceRef="approve" targetRef="gw" />
-    <bpmn:exclusiveGateway id="gw" name="تأیید شد؟" />
-    <bpmn:sequenceFlow id="yes" name="بله" sourceRef="gw" targetRef="order"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">=approved = true</bpmn:conditionExpression></bpmn:sequenceFlow>
-    <bpmn:sequenceFlow id="no" name="خیر" sourceRef="gw" targetRef="reject"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">=approved = false</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:boundaryEvent id="approve_late" name="۲ روز گذشت" cancelActivity="false" attachedToRef="approve">
+      <bpmn:timerEventDefinition id="approve_late_timer"><bpmn:timeDuration xsi:type="bpmn:tFormalExpression">P2D</bpmn:timeDuration></bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="f_approve_late" sourceRef="approve_late" targetRef="remind_manager" />
+    <bpmn:serviceTask id="remind_manager" name="یادآوری به مدیر خرید">
+      <bpmn:extensionElements><zeebe:taskDefinition type="purchase-remind-manager" retries="3" /></bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="f_remind_manager" sourceRef="remind_manager" targetRef="reminded_manager" />
+    <bpmn:endEvent id="reminded_manager" name="یادآوری فرستاده شد" />
+
+    <bpmn:sequenceFlow id="f_approve" sourceRef="approve" targetRef="gw_manager" />
+    <bpmn:exclusiveGateway id="gw_manager" name="تأیید مدیر؟" />
+    <bpmn:sequenceFlow id="manager_no" name="خیر" sourceRef="gw_manager" targetRef="reject"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=approved != true</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="manager_yes" name="بله" sourceRef="gw_manager" targetRef="gw_amount"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=approved = true</bpmn:conditionExpression></bpmn:sequenceFlow>
+
+    <bpmn:exclusiveGateway id="gw_amount" name="بالای ۵۰۰ میلیون ریال؟" default="amount_low" />
+    <bpmn:sequenceFlow id="amount_high" name="بله" sourceRef="gw_amount" targetRef="to_finance"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=amount != null and amount &gt; 500000000</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="amount_low" name="خیر" sourceRef="gw_amount" targetRef="gw_join" />
+
+    <bpmn:serviceTask id="to_finance" name="ارجاع به مالی">
+      <bpmn:extensionElements><zeebe:taskDefinition type="purchase-finance-review" retries="3" /></bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="f_to_finance" sourceRef="to_finance" targetRef="finance" />
+    <bpmn:userTask id="finance" name="تأیید مدیر مالی">
+      <bpmn:extensionElements>
+        <zeebe:userTask />
+        <zeebe:formDefinition formId="purchase-finance" />
+        <zeebe:assignmentDefinition candidateGroups="finance_manager" />
+        <zeebe:taskSchedule dueDate="=now() + duration(&#34;P2D&#34;)" />
+      </bpmn:extensionElements>
+    </bpmn:userTask>
+    <bpmn:boundaryEvent id="finance_late" name="۲ روز گذشت" cancelActivity="false" attachedToRef="finance">
+      <bpmn:timerEventDefinition id="finance_late_timer"><bpmn:timeDuration xsi:type="bpmn:tFormalExpression">P2D</bpmn:timeDuration></bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="f_finance_late" sourceRef="finance_late" targetRef="remind_finance" />
+    <bpmn:serviceTask id="remind_finance" name="یادآوری به مدیر مالی">
+      <bpmn:extensionElements><zeebe:taskDefinition type="purchase-remind-finance" retries="3" /></bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="f_remind_finance" sourceRef="remind_finance" targetRef="reminded_finance" />
+    <bpmn:endEvent id="reminded_finance" name="یادآوری فرستاده شد" />
+    <bpmn:sequenceFlow id="f_finance" sourceRef="finance" targetRef="gw_finance" />
+    <bpmn:exclusiveGateway id="gw_finance" name="تأیید مالی؟" />
+    <bpmn:sequenceFlow id="finance_no" name="خیر" sourceRef="gw_finance" targetRef="reject"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=financeApproved != true</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="finance_yes" name="بله" sourceRef="gw_finance" targetRef="gw_join"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=financeApproved = true</bpmn:conditionExpression></bpmn:sequenceFlow>
+
+    <bpmn:exclusiveGateway id="gw_join" />
+    <bpmn:sequenceFlow id="f_join" sourceRef="gw_join" targetRef="order" />
     <bpmn:serviceTask id="order" name="ثبت سفارش">
       <bpmn:extensionElements><zeebe:taskDefinition type="place-order" retries="3" /></bpmn:extensionElements>
     </bpmn:serviceTask>
-    <bpmn:sequenceFlow id="f3" sourceRef="order" targetRef="done" />
-    <bpmn:endEvent id="done" name="سفارش داده شد" />
+    <bpmn:sequenceFlow id="f_order" sourceRef="order" targetRef="receive" />
+    <bpmn:userTask id="receive" name="تأیید تحویل کالا">
+      <bpmn:extensionElements>
+        <zeebe:userTask />
+        <zeebe:formDefinition formId="purchase-receive" />
+        <zeebe:assignmentDefinition candidateGroups="inventory_keeper" />
+        <zeebe:taskSchedule dueDate="=now() + duration(&#34;P7D&#34;)" />
+      </bpmn:extensionElements>
+    </bpmn:userTask>
+    <bpmn:sequenceFlow id="f_receive" sourceRef="receive" targetRef="gw_receive" />
+    <bpmn:exclusiveGateway id="gw_receive" name="کامل و سالم؟" />
+    <bpmn:sequenceFlow id="receive_yes" name="بله" sourceRef="gw_receive" targetRef="mark_received"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=received = true</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="receive_no" name="خیر" sourceRef="gw_receive" targetRef="followup"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=received != true</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:userTask id="followup" name="پیگیری مغایرت با تأمین‌کننده">
+      <bpmn:extensionElements>
+        <zeebe:userTask />
+        <zeebe:formDefinition formId="purchase-followup" />
+        <zeebe:assignmentDefinition candidateGroups="purchase_manager" />
+        <zeebe:taskSchedule dueDate="=now() + duration(&#34;P3D&#34;)" />
+      </bpmn:extensionElements>
+    </bpmn:userTask>
+    <bpmn:sequenceFlow id="f_followup" sourceRef="followup" targetRef="receive" />
+    <bpmn:serviceTask id="mark_received" name="ثبت تحویل">
+      <bpmn:extensionElements><zeebe:taskDefinition type="purchase-received" retries="3" /></bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="f_mark_received" sourceRef="mark_received" targetRef="done" />
+    <bpmn:endEvent id="done" name="کالا تحویل شد" />
+
     <bpmn:serviceTask id="reject" name="ثبت رد">
       <bpmn:extensionElements><zeebe:taskDefinition type="reject-request" retries="3" /></bpmn:extensionElements>
     </bpmn:serviceTask>
-    <bpmn:sequenceFlow id="f4" sourceRef="reject" targetRef="rejected" />
+    <bpmn:sequenceFlow id="f_reject" sourceRef="reject" targetRef="rejected" />
     <bpmn:endEvent id="rejected" name="رد شد" />
   </bpmn:process>
+
   <bpmndi:BPMNDiagram id="d1"><bpmndi:BPMNPlane id="p1" bpmnElement="purchase_request">
-    <bpmndi:BPMNShape id="start_di" bpmnElement="start"><dc:Bounds x="150" y="180" width="36" height="36" /></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="approve_di" bpmnElement="approve"><dc:Bounds x="240" y="158" width="100" height="80" /></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="gw_di" bpmnElement="gw" isMarkerVisible="true"><dc:Bounds x="400" y="173" width="50" height="50" /></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="order_di" bpmnElement="order"><dc:Bounds x="510" y="80" width="100" height="80" /></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="done_di" bpmnElement="done"><dc:Bounds x="672" y="102" width="36" height="36" /></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="reject_di" bpmnElement="reject"><dc:Bounds x="510" y="240" width="100" height="80" /></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="rejected_di" bpmnElement="rejected"><dc:Bounds x="672" y="262" width="36" height="36" /></bpmndi:BPMNShape>
-    <bpmndi:BPMNEdge id="f1_di" bpmnElement="f1"><di:waypoint x="186" y="198" /><di:waypoint x="240" y="198" /></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="340" y="198" /><di:waypoint x="400" y="198" /></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="yes_di" bpmnElement="yes"><di:waypoint x="425" y="173" /><di:waypoint x="425" y="120" /><di:waypoint x="510" y="120" /></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="no_di" bpmnElement="no"><di:waypoint x="425" y="223" /><di:waypoint x="425" y="280" /><di:waypoint x="510" y="280" /></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="f3_di" bpmnElement="f3"><di:waypoint x="610" y="120" /><di:waypoint x="672" y="120" /></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="f4_di" bpmnElement="f4"><di:waypoint x="610" y="280" /><di:waypoint x="672" y="280" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNShape id="start_di" bpmnElement="start"><dc:Bounds x="60" y="182" width="36" height="36" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="approve_di" bpmnElement="approve"><dc:Bounds x="140" y="160" width="110" height="80" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="approve_late_di" bpmnElement="approve_late"><dc:Bounds x="177" y="222" width="36" height="36" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="remind_manager_di" bpmnElement="remind_manager"><dc:Bounds x="140" y="290" width="110" height="80" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="reminded_manager_di" bpmnElement="reminded_manager"><dc:Bounds x="270" y="312" width="36" height="36" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_manager_di" bpmnElement="gw_manager" isMarkerVisible="true"><dc:Bounds x="300" y="175" width="50" height="50" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_amount_di" bpmnElement="gw_amount" isMarkerVisible="true"><dc:Bounds x="390" y="175" width="50" height="50" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="to_finance_di" bpmnElement="to_finance"><dc:Bounds x="480" y="160" width="110" height="80" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="finance_di" bpmnElement="finance"><dc:Bounds x="640" y="160" width="110" height="80" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="finance_late_di" bpmnElement="finance_late"><dc:Bounds x="677" y="222" width="36" height="36" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="remind_finance_di" bpmnElement="remind_finance"><dc:Bounds x="640" y="280" width="110" height="80" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="reminded_finance_di" bpmnElement="reminded_finance"><dc:Bounds x="767" y="302" width="36" height="36" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_finance_di" bpmnElement="gw_finance" isMarkerVisible="true"><dc:Bounds x="800" y="175" width="50" height="50" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_join_di" bpmnElement="gw_join" isMarkerVisible="true"><dc:Bounds x="890" y="175" width="50" height="50" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="order_di" bpmnElement="order"><dc:Bounds x="980" y="160" width="110" height="80" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="receive_di" bpmnElement="receive"><dc:Bounds x="1140" y="160" width="110" height="80" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_receive_di" bpmnElement="gw_receive" isMarkerVisible="true"><dc:Bounds x="1300" y="175" width="50" height="50" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="followup_di" bpmnElement="followup"><dc:Bounds x="1270" y="300" width="110" height="80" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="mark_received_di" bpmnElement="mark_received"><dc:Bounds x="1390" y="160" width="110" height="80" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="done_di" bpmnElement="done"><dc:Bounds x="1550" y="182" width="36" height="36" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="reject_di" bpmnElement="reject"><dc:Bounds x="760" y="390" width="110" height="80" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="rejected_di" bpmnElement="rejected"><dc:Bounds x="920" y="412" width="36" height="36" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNEdge id="f_start_di" bpmnElement="f_start"><di:waypoint x="96" y="200" /><di:waypoint x="140" y="200" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f_approve_late_di" bpmnElement="f_approve_late"><di:waypoint x="195" y="258" /><di:waypoint x="195" y="290" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f_remind_manager_di" bpmnElement="f_remind_manager"><di:waypoint x="250" y="330" /><di:waypoint x="270" y="330" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f_approve_di" bpmnElement="f_approve"><di:waypoint x="250" y="200" /><di:waypoint x="300" y="200" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="manager_no_di" bpmnElement="manager_no"><di:waypoint x="325" y="225" /><di:waypoint x="325" y="430" /><di:waypoint x="760" y="430" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="manager_yes_di" bpmnElement="manager_yes"><di:waypoint x="350" y="200" /><di:waypoint x="390" y="200" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="amount_high_di" bpmnElement="amount_high"><di:waypoint x="440" y="200" /><di:waypoint x="480" y="200" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="amount_low_di" bpmnElement="amount_low"><di:waypoint x="415" y="175" /><di:waypoint x="415" y="100" /><di:waypoint x="915" y="100" /><di:waypoint x="915" y="175" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f_to_finance_di" bpmnElement="f_to_finance"><di:waypoint x="590" y="200" /><di:waypoint x="640" y="200" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f_finance_late_di" bpmnElement="f_finance_late"><di:waypoint x="695" y="258" /><di:waypoint x="695" y="280" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f_remind_finance_di" bpmnElement="f_remind_finance"><di:waypoint x="750" y="320" /><di:waypoint x="767" y="320" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f_finance_di" bpmnElement="f_finance"><di:waypoint x="750" y="200" /><di:waypoint x="800" y="200" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="finance_no_di" bpmnElement="finance_no"><di:waypoint x="825" y="225" /><di:waypoint x="825" y="390" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="finance_yes_di" bpmnElement="finance_yes"><di:waypoint x="850" y="200" /><di:waypoint x="890" y="200" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f_join_di" bpmnElement="f_join"><di:waypoint x="940" y="200" /><di:waypoint x="980" y="200" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f_order_di" bpmnElement="f_order"><di:waypoint x="1090" y="200" /><di:waypoint x="1140" y="200" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f_receive_di" bpmnElement="f_receive"><di:waypoint x="1250" y="200" /><di:waypoint x="1300" y="200" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="receive_yes_di" bpmnElement="receive_yes"><di:waypoint x="1350" y="200" /><di:waypoint x="1390" y="200" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="receive_no_di" bpmnElement="receive_no"><di:waypoint x="1325" y="225" /><di:waypoint x="1325" y="300" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f_followup_di" bpmnElement="f_followup"><di:waypoint x="1270" y="340" /><di:waypoint x="1195" y="340" /><di:waypoint x="1195" y="240" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f_mark_received_di" bpmnElement="f_mark_received"><di:waypoint x="1500" y="200" /><di:waypoint x="1550" y="200" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f_reject_di" bpmnElement="f_reject"><di:waypoint x="870" y="430" /><di:waypoint x="920" y="430" /></bpmndi:BPMNEdge>
   </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
 </bpmn:definitions>

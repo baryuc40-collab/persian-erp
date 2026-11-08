@@ -1,0 +1,20 @@
+{
+  "$schema": "https://unpkg.com/@bpmn-io/form-json-schema/resources/schema.json",
+  "id": "purchase-finance",
+  "type": "default",
+  "schemaVersion": 16,
+  "components": [
+    {
+      "type": "checkbox",
+      "key": "financeApproved",
+      "label": "بودجه دارد و تأیید مالی می‌شود؟",
+      "id": "financeApproved"
+    },
+    {
+      "type": "textarea",
+      "key": "financeNote",
+      "label": "یادداشت مدیر مالی (محل بودجه یا دلیل رد)",
+      "id": "financeNote"
+    }
+  ]
+}
