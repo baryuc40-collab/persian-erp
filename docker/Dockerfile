@@ -13,7 +13,7 @@ ARG RELEASE=dev
 
 LABEL org.opencontainers.image.title="Persian NocoBase" \
       org.opencontainers.image.description="NocoBase with Persian (fa-IR) localization: RTL, Jalali calendar, Persian font and digits" \
-      org.opencontainers.image.source="https://github.com/baryuc40-collab/persian-erp" \
+      org.opencontainers.image.source="http://<gitea-host>:3000/mmsh/persian-erp" \
       org.opencontainers.image.licenses="AGPL-3.0" \
       org.opencontainers.image.version="${NOCOBASE_VERSION}-fa.${RELEASE}" \
       com.nocobase.version="${NOCOBASE_VERSION}" \

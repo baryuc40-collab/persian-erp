@@ -6,7 +6,7 @@
 
 services:
   app:
-    image: ${IMAGE:-ghcr.io/baryuc40-collab/persian-erp}:${IMAGE_TAG:-latest}
+    image: ${IMAGE:-persian-erp}:${IMAGE_TAG:-latest}
     restart: always
     env_file: .env
     environment:

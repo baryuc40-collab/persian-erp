@@ -5,7 +5,7 @@
 پیش‌نیاز: Docker و Docker Compose.
 
 ```bash
-git clone https://github.com/baryuc40-collab/persian-erp.git
+git clone http://<gitea-host>:3000/mmsh/persian-erp.git
 cd persian-erp
 cp .env.example .env
 # در .env مقدار APP_KEY را عوض کنید: openssl rand -base64 64 | tr -d '\n'

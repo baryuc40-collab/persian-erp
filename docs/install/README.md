@@ -4,14 +4,22 @@
 
 نسخه‌ی فارسی همان NocoBase رسمی است و فقط پلاگین فارسی‌سازی (`@persian-erp/plugin-fa`) روی آن نصب و فعال شده است. نام هر نسخه دو بخش دارد: نسخه‌ی NocoBase و شماره‌ی انتشار فارسی، مثل `2.2.22-fa.1`.
 
+> **توزیع — ۱۷ آبان ۱۴۰۵:** حساب گیت‌هاب پروژه تعلیق شده است، پس `raw.githubusercontent.com`،
+> صفحه‌ی انتشارها و رجیستری `ghcr.io` در دسترس نیستند. تا انتخاب میزبان تازه:
+>
+> - در دستورهای زیر `<gitea-host>` را با نشانی سرور Gitea خودتان عوض کنید (روی خود آن سرور: `localhost`).
+> - ایمیج را به‌جای کشیدن از رجیستری، روی سرور بسازید: `docker/build.sh persian-erp:latest`.
+> - `docker compose pull app` تا وقتی رجیستری نباشد کار نمی‌کند. در بخش «ارتقا» به‌جای `pull`،
+>   ایمیج را از کد تازه دوباره بسازید.
+
 ## نصب
 
 پیش‌نیاز: سرور لینوکس با Docker و Docker Compose (دستور `docker compose version` باید کار کند)، و دست‌کم ۲ گیگابایت حافظه.
 
 ```bash
 mkdir -p /opt/persian-erp && cd /opt/persian-erp
-curl -fsSLO https://raw.githubusercontent.com/baryuc40-collab/persian-erp/main/docker/docker-compose.yml
-curl -fsSL -o .env https://raw.githubusercontent.com/baryuc40-collab/persian-erp/main/docker/.env.example
+curl -fsSLO http://<gitea-host>:3000/mmsh/persian-erp/raw/branch/main/docker/docker-compose.yml
+curl -fsSL -o .env http://<gitea-host>:3000/mmsh/persian-erp/raw/branch/main/docker/.env.example
 sed -i "s/^APP_KEY=.*/APP_KEY=$(openssl rand -hex 32)/; s/^DB_PASSWORD=.*/DB_PASSWORD=$(openssl rand -hex 16)/" .env
 sed -i "s/^CAMUNDA_DB_PASSWORD=.*/CAMUNDA_DB_PASSWORD=$(openssl rand -hex 16)/; s/^BPM_ENGINE_PASSWORD=.*/BPM_ENGINE_PASSWORD=$(openssl rand -hex 16)/" .env
 nano .env
@@ -20,7 +28,7 @@ nano .env
 در `nano` این سه مقدار را عوض کنید و فایل را ذخیره کنید (Ctrl+O، Enter، Ctrl+X):
 - `INIT_ROOT_EMAIL`: ایمیل مدیر سیستم
 - `INIT_ROOT_PASSWORD`: رمز مدیر سیستم
-- `IMAGE_TAG`: نسخه‌ای که نصب می‌کنید، از [صفحه‌ی انتشارها](https://github.com/baryuc40-collab/persian-erp/releases)
+- `IMAGE_TAG`: برچسب ایمیجی که با `docker/build.sh` ساخته‌اید (خودش برچسب را چاپ می‌کند). اگر رجیستری دارید، نسخه‌ای از [صفحه‌ی انتشارها](http://<gitea-host>:3000/mmsh/persian-erp/releases)
 
 ```bash
 docker compose up -d
@@ -61,7 +69,7 @@ erp.example.com {
 
 ```bash
 cd /opt/persian-erp
-curl -fsSLO https://raw.githubusercontent.com/baryuc40-collab/persian-erp/main/docker/docker-compose.yml
+curl -fsSLO http://<gitea-host>:3000/mmsh/persian-erp/raw/branch/main/docker/docker-compose.yml
 grep -q '^CAMUNDA_DB_PASSWORD=' .env || printf 'CAMUNDA_DB_PASSWORD=%s\nBPM_ENGINE_USERNAME=nocobase\nBPM_ENGINE_PASSWORD=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" >> .env
 ```
 
@@ -135,7 +143,7 @@ rm backups/db.dump backups/camunda.dump
 
 ```bash
 cd /opt/persian-erp
-curl -fsSLO https://raw.githubusercontent.com/baryuc40-collab/persian-erp/main/docker/docker-compose.yml
+curl -fsSLO http://<gitea-host>:3000/mmsh/persian-erp/raw/branch/main/docker/docker-compose.yml
 tar xzf <file>.tar.gz
 docker compose up -d postgres
 docker compose exec -T postgres sh -c 'until pg_isready -q -h localhost; do sleep 1; done'
@@ -156,7 +164,7 @@ docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d camunda
 
 ## ارتقا
 
-هر انتشار تازه در [صفحه‌ی انتشارها](https://github.com/baryuc40-collab/persian-erp/releases) یادداشتی دارد که می‌گوید چه چیزی عوض شده است. پیش از ارتقا پشتیبان بگیرید (بخش بالا). سپس `IMAGE_TAG` را در `.env` به نسخه‌ی تازه عوض کنید:
+هر انتشار تازه در [صفحه‌ی انتشارها](http://<gitea-host>:3000/mmsh/persian-erp/releases) یادداشتی دارد که می‌گوید چه چیزی عوض شده است. پیش از ارتقا پشتیبان بگیرید (بخش بالا). سپس `IMAGE_TAG` را در `.env` به نسخه‌ی تازه عوض کنید:
 
 ```bash
 cd /opt/persian-erp
@@ -174,7 +182,7 @@ docker compose logs -f app
 
 ```bash
 cd /opt/persian-erp
-curl -fsSLO https://raw.githubusercontent.com/baryuc40-collab/persian-erp/main/docker/docker-compose.yml
+curl -fsSLO http://<gitea-host>:3000/mmsh/persian-erp/raw/branch/main/docker/docker-compose.yml
 docker compose pull camunda
 docker compose up -d
 ```
@@ -185,7 +193,7 @@ docker compose up -d
 
 اگر NocoBase رسمی را از قبل دارید، لازم نیست ایمیج فارسی را نصب کنید. فقط پلاگین را اضافه کنید:
 
-1. از [صفحه‌ی انتشارها](https://github.com/baryuc40-collab/persian-erp/releases) فایل `plugin-fa-<نسخه>.tgz` را دانلود کنید. نسخه‌ی NocoBase در نام انتشار باید با نسخه‌ی NocoBase شما یکی باشد.
+1. از [صفحه‌ی انتشارها](http://<gitea-host>:3000/mmsh/persian-erp/releases) فایل `plugin-fa-<نسخه>.tgz` را دانلود کنید. نسخه‌ی NocoBase در نام انتشار باید با نسخه‌ی NocoBase شما یکی باشد.
 2. در NocoBase به «Plugin manager» بروید. دکمه‌ی «Add & update» را بزنید و فایل را بارگذاری کنید. NocoBase شما هنوز انگلیسی است، پس نام‌ها انگلیسی‌اند.
 3. پلاگین «فارسی‌سازی» (Persian localization) را فعال کنید.
 4. در «System settings» زبان «فارسی» را به «Enabled languages» اضافه کنید و آن را زبان پیش‌فرض کنید. از این پس نام‌ها فارسی‌اند: «مدیریت پلاگین‌ها» و «تنظیمات سیستم».
