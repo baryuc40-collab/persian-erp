@@ -65,3 +65,4 @@ owner: mmsh
 | [STORY-082](STORY-082-task-inbox.md) | کارتابل فارسی | in-review |
 | [STORY-083](STORY-083-purchase-request-poc.md) | فرایند نمونه‌ی «درخواست خرید» و بازبینی امنیت | in-review |
 | [STORY-107](STORY-107-purchase-request-two-tier-approval.md) | فرایند «درخواست خرید» حرفه‌ای‌تر؛ تأیید دومرحله‌ای، لغو، داده‌ی نمونه و راهنما | in-review |
+| [STORY-108](STORY-108-purchase-delivery-check.md) | تأیید تحویل کالا، پیگیری مغایرت و یادآوری دیرکرد در فرایند «درخواست خرید» | todo |
