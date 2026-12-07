@@ -1401,6 +1401,7 @@
   "Text input": "ورودی متن",
   "Text only": "فقط متن",
   "The application is reloading, please do not close the page.": "برنامه در حال بارگذاری دوباره است؛ لطفاً صفحه را نبندید.",
+  "The association target key is missing or invalid.": "کلید هدف ارتباط وجود ندارد یا نامعتبر است.",
   "The current button is hidden and cannot be clicked (this message is only visible when the UI Editor is active).": "دکمه‌ی جاری پنهان است و نمی‌توان روی آن کلیک کرد (این پیام فقط وقتی ویرایشگر رابط کاربری فعال است دیده می‌شود).",
   "The current dependency version of the plugin does not match the version of the application and may not work properly. Are you sure you want to continue enabling the plugin?": "نسخه‌ی وابستگی فعلی پلاگین با نسخه‌ی برنامه مطابقت ندارد و ممکن است به‌درستی کار نکند. آیا مطمئن هستید که می‌خواهید فعال کردن پلاگین را ادامه دهید؟",
   "The current user only has the UI configuration permission, but don't have \"{{actionName}}\" permission for collection \"{{name}}\"": "کاربر جاری فقط دسترسی پیکربندی رابط کاربری را دارد و دسترسی «{{actionName}}» را برای مجموعه‌ی «{{name}}» ندارد",

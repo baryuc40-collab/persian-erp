@@ -15,5 +15,7 @@
   "Quote reply": "پاسخ با نقل‌قول",
   "Render error": "خطای نمایش",
   "Update Comment": "به‌روزرسانی نظر",
-  "commented": "نظر داد"
+  "commented": "نظر داد",
+  "Comments settings": "تنظیمات نظرها",
+  "The current collection is not a comment collection, so the comment block cannot be used.": "مجموعه‌ی جاری مجموعه‌ی نظر نیست، پس بلوک نظر قابل استفاده نیست."
 }
