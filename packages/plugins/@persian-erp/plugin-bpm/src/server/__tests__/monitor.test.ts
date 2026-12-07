@@ -357,6 +357,32 @@ describe('bpm monitoring and alerts', () => {
     );
   });
 
+  it('uses the default limits of a rule whose limits are empty or below 1', async () => {
+    // Written past the API, which refuses such limits: Number(null) and 0 used to mean "alert at once", so an empty
+    // outbox alerted that 0 items were waiting.
+    await rule('outbox', { minutes: 0, count: null });
+    await rule('worker', { minutes: null });
+    const now = new Date();
+    await bpm.monitor.runOnce(now);
+    expect(await alerts({ kind: 'outbox' })).toEqual([]);
+
+    // One fresh item is neither more than the default count (10) nor older than the default minutes (10).
+    await app.db.getRepository('bpmOutbox').create({
+      values: { kind: 'start', status: 'pending', businessKey: 'pr:1', nextAttemptAt: now },
+    });
+    await bpm.monitor.runOnce(now);
+    expect(await alerts({ kind: 'outbox' })).toEqual([]);
+
+    // A worker that fetched a minute ago is within the default 5 minutes.
+    const worker = (bpm.worker as unknown) as { running: boolean; topics: number; lastFetchAt: Date | null };
+    worker.running = true;
+    worker.topics = 1;
+    worker.lastFetchAt = new Date(Date.now() - MINUTE);
+    await bpm.monitor.runOnce();
+    expect(await alerts({ kind: 'worker' })).toEqual([]);
+    worker.running = false;
+  });
+
   it("alerts when this instance's worker has not fetched for the rule's minutes", async () => {
     const worker = (bpm.worker as unknown) as { running: boolean; topics: number; lastFetchAt: Date | null };
     worker.running = true;
@@ -419,7 +445,11 @@ describe('bpm monitoring and alerts', () => {
     });
     const bad = await agent.resource('bpmAlertRules').update({ filterByTk: engineDown.id, values: { minutes: -1 } });
     expect(bad.status).toBe(400);
-    expect(errorOf(bad)).toBe('The limits of a rule must be whole numbers, 0 or more');
+    expect(errorOf(bad)).toBe('The limits of a rule must be whole numbers, 1 or more');
+    // 0 would make the rule fire at once and for good.
+    const zero = await agent.resource('bpmAlertRules').update({ filterByTk: engineDown.id, values: { minutes: 0 } });
+    expect(errorOf(zero)).toBe('The limits of a rule must be whole numbers, 1 or more');
+    expect((await rows('bpmAlertRules', { id: engineDown.id }))[0]).toMatchObject({ minutes: 5 });
     const names = await agent
       .resource('bpmAlertRules')
       .update({ filterByTk: engineDown.id, values: { channels: 'x' } });

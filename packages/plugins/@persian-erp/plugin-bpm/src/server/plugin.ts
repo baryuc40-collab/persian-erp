@@ -331,15 +331,18 @@ export class PluginBpmServer extends Plugin {
     ctx.action.params.values = values;
   }
 
-  /** A rule keeps its kind; its limits are whole numbers, its roles and channels lists of names. */
+  /**
+   * A rule keeps its kind; its limits are whole numbers of 1 or more (empty means the default of its kind), its roles
+   * and channels lists of names. A limit of 0 would make the rule fire at once and for good.
+   */
   private checkAlertRule(ctx: Context) {
     const values = { ...(ctx.action.params.values || {}) } as Record<string, unknown>;
     delete values.kind;
     for (const name of ['minutes', 'count']) {
       const value = values[name];
       if (value === undefined || value === null) continue;
-      if (!Number.isInteger(Number(value)) || Number(value) < 0) {
-        ctx.throw(400, this.tr(ctx, 'The limits of a rule must be whole numbers, 0 or more'));
+      if (!Number.isInteger(Number(value)) || Number(value) < 1) {
+        ctx.throw(400, this.tr(ctx, 'The limits of a rule must be whole numbers, 1 or more'));
       }
       values[name] = Number(value);
     }
