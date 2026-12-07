@@ -369,6 +369,8 @@ export const MonitorPage = ({ api }: { api: MonitorApi }) => {
                 <Switch checked={enabled} onChange={(value) => updateRule(row.id, { enabled: value })} />
               ),
             },
+            // A limit is a whole number of 1 or more (the server refuses less). Emptying the input keeps the last value
+            // instead of saving 0, which would make the rule fire at once.
             {
               title: t('Minutes'),
               dataIndex: 'minutes',
@@ -378,9 +380,10 @@ export const MonitorPage = ({ api }: { api: MonitorApi }) => {
                   '—'
                 ) : (
                   <InputNumber
-                    min={0}
+                    min={1}
+                    precision={0}
                     value={minutes}
-                    onChange={(value) => updateRule(row.id, { minutes: value ?? 0 })}
+                    onChange={(value) => typeof value === 'number' && updateRule(row.id, { minutes: value })}
                   />
                 ),
             },
@@ -392,7 +395,12 @@ export const MonitorPage = ({ api }: { api: MonitorApi }) => {
                 count === null ? (
                   '—'
                 ) : (
-                  <InputNumber min={0} value={count} onChange={(value) => updateRule(row.id, { count: value ?? 0 })} />
+                  <InputNumber
+                    min={1}
+                    precision={0}
+                    value={count}
+                    onChange={(value) => typeof value === 'number' && updateRule(row.id, { count: value })}
+                  />
                 ),
             },
             {

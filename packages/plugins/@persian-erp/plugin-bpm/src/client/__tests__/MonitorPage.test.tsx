@@ -123,4 +123,30 @@ describe('Settings > BPMN engine > Monitoring and alerts', () => {
       ),
     );
   });
+
+  it('keeps the last limit when its input is emptied, instead of saving 0', async () => {
+    const api: MonitorApi = {
+      request: vi.fn(async ({ url }) => {
+        if (url === 'bpm:monitor') return { data: { data: snapshot } };
+        if (url === 'bpm:failures') return { data: { data: { items: [], engineError: null, days: 7 } } };
+        if (url === 'bpmAlertRules:list') return { data: { data: rules } };
+        return { data: { data: {} } };
+      }),
+    };
+    renderPage(api);
+    const row = (await screen.findByText('Engine down')).closest('tr') as HTMLElement;
+    const minutes = within(row).getByRole('spinbutton');
+    expect(minutes.getAttribute('aria-valuemin')).toBe('1');
+    fireEvent.change(minutes, { target: { value: '' } });
+    fireEvent.click(within(row).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(api.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: 'bpmAlertRules:update',
+          method: 'post',
+          data: expect.objectContaining({ minutes: 2 }),
+        }),
+      ),
+    );
+  });
 });
