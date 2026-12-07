@@ -1,4 +1,5 @@
 {
+  "The filter query parameter must be valid JSON.": "پارامتر filter در پرس‌وجو باید JSON معتبر باشد.",
   "Validation error": "خطای اعتبارسنجی {{field}}",
   "notNull Violation": "{{field}} نمی‌تواند خالی باشد",
   "notNull violation": "{{field}} نمی‌تواند خالی باشد",
