@@ -85,6 +85,7 @@
   "Choose a message and a business key": "Choose a message and a business key",
   "No instance waits for the message {{name}} of {{businessKey}} yet": "No instance waits for the message {{name}} of {{businessKey}} yet",
   "No instance waited for the message {{name}} of {{businessKey}} in time": "No instance waited for the message {{name}} of {{businessKey}} in time",
+  "The message {{name}} of {{businessKey}} could not be sent in time: {{error}}": "The message {{name}} of {{businessKey}} could not be sent in time: {{error}}",
   "Only an item that was not sent can be sent again": "Only an item that was not sent can be sent again",
   "Only an item that was not sent can be put aside": "Only an item that was not sent can be put aside",
   "Put aside in the outbox": "Put aside in the outbox",

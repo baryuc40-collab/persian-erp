@@ -85,6 +85,7 @@
   "Choose a message and a business key": "پیام و کلید کسب‌وکار را انتخاب کنید",
   "No instance waits for the message {{name}} of {{businessKey}} yet": "هنوز نمونه‌ای منتظر پیام {{name}} برای {{businessKey}} نیست",
   "No instance waited for the message {{name}} of {{businessKey}} in time": "در زمان تعیین‌شده نمونه‌ای پیام {{name}} را برای {{businessKey}} نگرفت",
+  "The message {{name}} of {{businessKey}} could not be sent in time: {{error}}": "پیام {{name}} برای {{businessKey}} در زمان تعیین‌شده فرستاده نشد: {{error}}",
   "Only an item that was not sent can be sent again": "فقط موردی که فرستاده نشده را می‌شود دوباره فرستاد",
   "Only an item that was not sent can be put aside": "فقط موردی که فرستاده نشده را می‌شود کنار گذاشت",
   "Put aside in the outbox": "در صف ارسال کنار گذاشته شد",
