@@ -320,7 +320,10 @@ export class Camunda8Engine implements BpmEngine {
 
   async completeUserTask(taskId: string, variables: Variables = {}) {
     await this.call('POST', `/user-tasks/${encodeURIComponent(taskId)}/completion`, { variables });
-    this.completed.set(taskId, Date.now() + COMPLETED_HIDE_MS);
+    const now = Date.now();
+    // The adapter lives as long as the connection settings, so the tasks whose time is up go now, not on a next look.
+    for (const [id, until] of this.completed) if (until < now) this.completed.delete(id);
+    this.completed.set(taskId, now + COMPLETED_HIDE_MS);
   }
 
   async fetchServiceTasks(workerId: string, topics: { name: string; lockMs: number }[], max: number) {

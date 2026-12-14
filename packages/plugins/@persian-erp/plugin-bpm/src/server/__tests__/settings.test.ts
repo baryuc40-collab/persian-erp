@@ -110,6 +110,22 @@ describe('bpm settings', () => {
     expect(createEngine({ engine: 'operaton', url: 'http://operaton:8080' })).toBeInstanceOf(OperatonEngine);
   });
 
+  it('keeps one engine while the connection stays the same, and builds another when it changes', async () => {
+    const bpm = app.pm.get(PluginBpmServer) as PluginBpmServer;
+    await app.db
+      .getRepository('bpmSettings')
+      .create({ values: { id: 1, engine: 'operaton', url: 'http://operaton:8080', password: 'secret' } });
+    await bpm.getEngine();
+    const built = seen.length;
+    await bpm.getEngine();
+    await bpm.getEngine();
+    expect(seen).toHaveLength(built);
+    await app.db.getRepository('bpmSettings').update({ filterByTk: 1, values: { password: 'changed' } });
+    await bpm.getEngine();
+    expect(seen).toHaveLength(built + 1);
+    expect(seen.at(-1)).toMatchObject({ url: 'http://operaton:8080', password: 'changed' });
+  });
+
   it('uses the server environment until a connection is saved', async () => {
     process.env.BPM_ENGINE = 'operaton';
     process.env.BPM_ENGINE_URL = 'http://operaton:8080';

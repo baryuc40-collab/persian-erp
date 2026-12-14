@@ -75,6 +75,12 @@ export class PluginBpmServer extends Plugin {
       ? new OperatonEngine(settings)
       : new Camunda8Engine({ ...settings, healthUrl: process.env.BPM_ENGINE_HEALTH_URL || undefined });
 
+  /**
+   * The engine of the saved settings while they stay the same. Its caches must outlive a request: process names, and
+   * the tasks completed here, which Camunda 8 keeps hidden while its searches catch up (decision 0008).
+   */
+  private current: { key: string; build: PluginBpmServer['createEngine']; engine: BpmEngine } | null = null;
+
   /** Runs the service tasks of the engine (STORY-081); off with BPM_WORKER=off. */
   worker = new ServiceTaskWorker(this, { interval: Number(process.env.BPM_WORKER_INTERVAL) || undefined });
 
@@ -245,7 +251,11 @@ export class PluginBpmServer extends Plugin {
   async getEngine(): Promise<BpmEngine> {
     const settings = await this.settings();
     if (!settings.url) throw new BpmEngineError('The BPMN engine is not set up');
-    return this.createEngine(settings);
+    const key = JSON.stringify([settings.engine, settings.url, settings.username, settings.password]);
+    if (this.current?.key !== key || this.current.build !== this.createEngine) {
+      this.current = { key, build: this.createEngine, engine: this.createEngine(settings) };
+    }
+    return this.current.engine;
   }
 
   /** A message in the language of the install (system settings), for results that are stored, not answered. */
