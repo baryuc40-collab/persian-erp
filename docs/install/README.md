@@ -92,7 +92,7 @@ docker compose exec app yarn nocobase pm enable @persian-erp/plugin-bpm
   SQL
   ```
 
-  دوباره فرستادن یا کنار گذاشتن یک مورد، تا صفحه‌ی «پایش و هشدارها» (STORY-099)، با API است: `POST /api/bpmOutbox:resend?filterByTk=<id>` یا `bpmOutbox:discard`، با کاربری که تکه‌ی دسترسی `pm.bpm` را دارد.
+  مورد «ناموفق» در فهرست «خطاها»ی صفحه‌ی «پایش و هشدارها» دو دکمه دارد: «فرستادن دوباره» آن را با شمار تلاش صفر به صف برمی‌گرداند، و «کنار گذاشتن» (پس از تأیید) آن را نمی‌فرستد و گردش‌کاری را که منتظرش است ناموفق می‌کند. همین دو کار با API هم هست: `POST /api/bpmOutbox:resend?filterByTk=<id>` یا `bpmOutbox:discard`، با کاربری که تکه‌ی دسترسی `pm.bpm` را دارد.
 - سلامت موتور: `docker compose exec camunda wget -q -O - http://localhost:9600/actuator/health`.
 
 ### پایش و هشدارها

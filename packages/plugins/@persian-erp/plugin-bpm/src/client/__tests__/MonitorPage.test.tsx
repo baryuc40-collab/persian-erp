@@ -98,6 +98,53 @@ describe('Settings > BPMN engine > Monitoring and alerts', () => {
     await waitFor(() => expect(screen.queryByText('درخواست خرید')).toBeNull());
   });
 
+  it('sends a failed outbox item again, and puts one aside only after a confirmation (STORY-094)', async () => {
+    const item = {
+      kind: 'outbox' as const,
+      id: '7',
+      processKey: null,
+      processTitle: null,
+      instanceId: null,
+      businessKey: 'purchase_requests:9',
+      step: 'payment-received',
+      message: 'The BPMN engine cannot be reached: connect ECONNREFUSED',
+      attempts: 50,
+      createdAt: '2026-11-07T06:00:00.000Z',
+      link: null,
+    };
+    let items = [item, { ...item, id: '8', businessKey: 'purchase_requests:10' }];
+    const done: string[] = [];
+    const api: MonitorApi = {
+      request: vi.fn(async ({ url, method, params }) => {
+        if (url === 'bpm:monitor') return { data: { data: snapshot } };
+        if (url === 'bpm:failures') return { data: { data: { items, engineError: null, days: 7 } } };
+        if (url === 'bpmAlertRules:list') return { data: { data: [] } };
+        if ((url === 'bpmOutbox:resend' || url === 'bpmOutbox:discard') && method === 'post') {
+          done.push(`${url} ${params.filterByTk}`);
+          items = items.filter((i) => i.id !== params.filterByTk);
+          return { data: { data: {} } };
+        }
+        return { data: { data: {} } };
+      }),
+    };
+    renderPage(api);
+    const first = (await screen.findByText('purchase_requests:9')).closest('tr') as HTMLElement;
+    // An outbox item has no «try again»: that is for incidents of the engine.
+    expect(within(first).queryByRole('button', { name: 'Try again' })).toBeNull();
+    fireEvent.click(within(first).getByRole('button', { name: 'Send again' }));
+    await waitFor(() => expect(screen.queryByText('purchase_requests:9')).toBeNull());
+    expect(done).toEqual(['bpmOutbox:resend 7']);
+
+    const second = screen.getByText('purchase_requests:10').closest('tr') as HTMLElement;
+    fireEvent.click(within(second).getByRole('button', { name: 'Put aside' }));
+    const confirm = await screen.findByRole('tooltip');
+    expect(within(confirm).getByText('Put this item aside?')).toBeTruthy();
+    expect(done).toEqual(['bpmOutbox:resend 7']);
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Put aside' }));
+    await waitFor(() => expect(screen.queryByText('purchase_requests:10')).toBeNull());
+    expect(done).toEqual(['bpmOutbox:resend 7', 'bpmOutbox:discard 8']);
+  });
+
   it('saves an edited alert rule', async () => {
     const api: MonitorApi = {
       request: vi.fn(async ({ url, method, params, data }) => {

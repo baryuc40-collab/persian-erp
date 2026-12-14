@@ -48,7 +48,7 @@ model: opus
 - **نود «فرستادن پیام BPMN»** ([`message-instruction.ts`](../../../packages/plugins/@persian-erp/plugin-bpm/src/server/message-instruction.ts)، کلاینت [`SendMessageInstruction.tsx`](../../../packages/plugins/@persian-erp/plugin-bpm/src/client-v2/SendMessageInstruction.tsx)):
   - تنظیمات: نام پیام، کلید کسب‌وکار، متغیرها و مدت انتظار برای نمونه (پیش‌فرض ۶۰ دقیقه).
   - نتیجه برای نودهای بعد: `delivered`، `businessKey`، `queued` و `correlationId`.
-- **«دوباره فرستادن» و «کنار گذاشتن»:** اکشن‌های `bpmOutbox:resend` و `bpmOutbox:discard`، در تکه‌ی دسترسی `pm.bpm`. کنار گذاشتن، job منتظر را با «در صف ارسال کنار گذاشته شد» ناموفق می‌کند. ساختن، ویرایش و حذف ردیف با API برای همه، حتی root، ۴۰۳ است. دکمه‌ها در صفحه‌ی «پایش و هشدارها» در STORY-099 می‌آیند. تا آن موقع [راهنمای نصب](../../../docs/install/README.md) پرس‌وجو و فراخوانی API را دارد.
+- **«دوباره فرستادن» و «کنار گذاشتن»:** اکشن‌های `bpmOutbox:resend` و `bpmOutbox:discard`، در تکه‌ی دسترسی `pm.bpm`. کنار گذاشتن، job منتظر را با «در صف ارسال کنار گذاشته شد» ناموفق می‌کند. ساختن، ویرایش و حذف ردیف با API برای همه، حتی root، ۴۰۳ است. دکمه‌ها در فهرست «خطاها»ی صفحه‌ی «پایش و هشدارها» ([STORY-099](STORY-099-monitoring-alerts.md)) هستند و [راهنمای نصب](../../../docs/install/README.md) پرس‌وجو و فراخوانی API را هم دارد.
 - **لاگ:** هر تلاش با همان شناسه‌ی پیگیری نود در `bpmEvents` و لاگ سرور ثبت می‌شود، با `outboxId` و شماره‌ی تلاش. رویدادهای `outbox.queued`، `outbox.failed`، `outbox.resent` و `outbox.discarded` هم ثبت می‌شوند.
 - **پاک‌سازی:** همان کار شبانه‌ی STORY-093، ردیف‌های «فرستاده» و «کنارگذاشته» قدیمی‌تر از `BPM_EVENTS_RETENTION_DAYS` را پاک می‌کند. ردیف‌های «در انتظار» و «ناموفق» پاک نمی‌شوند.
 

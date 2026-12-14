@@ -1,6 +1,7 @@
 // Settings > BPMN engine > Monitoring and alerts (STORY-099): the engine, worker, outbox, nightly check and database
-// size, the open alerts, the failure list with «try again», and the alert rules. Talks to the server only through
-// `api`, so the v1 and v2 clients both use it (see client/plugin.tsx and client-v2/plugin.tsx).
+// size, the open alerts, the failure list with «try again» for incidents and «send again» and «put aside» for outbox
+// items (STORY-094), and the alert rules. Talks to the server only through `api`, so the v1 and v2 clients both use it
+// (see client/plugin.tsx and client-v2/plugin.tsx).
 
 import {
   Alert,
@@ -10,6 +11,7 @@ import {
   Card,
   Descriptions,
   InputNumber,
+  Popconfirm,
   Select,
   Space,
   Statistic,
@@ -124,6 +126,7 @@ export const MonitorPage = ({ api }: { api: MonitorApi }) => {
   const [loading, setLoading] = useState(true);
   const [failures, setFailures] = useState<{ items: Failure[]; engineError: string | null; days: number } | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [outboxId, setOutboxId] = useState<string | null>(null);
   const [rules, setRules] = useState<AlertRule[]>([]);
   const [savingRuleId, setSavingRuleId] = useState<number | null>(null);
 
@@ -188,6 +191,20 @@ export const MonitorPage = ({ api }: { api: MonitorApi }) => {
       message.error(errorMessage(error));
     } finally {
       setRetryingId(null);
+    }
+  };
+
+  // «Send again» makes the item pending with its attempts anew; «put aside» fails the workflow node waiting for it.
+  const outboxAction = async (failure: Failure, action: 'resend' | 'discard') => {
+    setOutboxId(failure.id);
+    try {
+      await api.request({ url: `bpmOutbox:${action}`, method: 'post', params: { filterByTk: failure.id } });
+      message.success(action === 'resend' ? t('It will be sent again shortly') : t('Put aside in the outbox'));
+      await Promise.all([loadFailures(), loadSnapshot()]);
+    } catch (error) {
+      message.error(errorMessage(error));
+    } finally {
+      setOutboxId(null);
     }
   };
 
@@ -337,12 +354,35 @@ export const MonitorPage = ({ api }: { api: MonitorApi }) => {
             { title: t('Created at'), dataIndex: 'createdAt', render: date, width: 180 },
             {
               title: t('Actions'),
-              width: 140,
+              width: 200,
               render: (_, row) =>
                 row.kind === 'incident' ? (
                   <Button size="small" loading={retryingId === row.id} onClick={() => retry(row)}>
                     {t('Try again')}
                   </Button>
+                ) : row.kind === 'outbox' ? (
+                  <Space size="small" wrap>
+                    <Button
+                      size="small"
+                      loading={outboxId === row.id}
+                      disabled={!!outboxId && outboxId !== row.id}
+                      onClick={() => outboxAction(row, 'resend')}
+                    >
+                      {t('Send again')}
+                    </Button>
+                    <Popconfirm
+                      title={t('Put this item aside?')}
+                      description={t('A workflow waiting for it fails, and the item is not sent.')}
+                      okText={t('Put aside')}
+                      okButtonProps={{ danger: true }}
+                      cancelText={t('Cancel')}
+                      onConfirm={() => outboxAction(row, 'discard')}
+                    >
+                      <Button size="small" danger disabled={!!outboxId}>
+                        {t('Put aside')}
+                      </Button>
+                    </Popconfirm>
+                  </Space>
                 ) : row.link ? (
                   <a href={row.link} target="_blank" rel="noreferrer">
                     {t('Open the execution')}
