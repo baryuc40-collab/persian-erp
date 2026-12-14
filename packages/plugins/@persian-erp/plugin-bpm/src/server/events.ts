@@ -115,9 +115,11 @@ export class BpmEvents {
   }
 
   private async failure(error: unknown) {
+    // The translation reads the database; when that fails too, the row keeps the English message rather than losing
+    // the exchange's own error.
     const message =
       error instanceof BpmEngineError
-        ? await this.bpm.translate(error.message, error.values)
+        ? await this.bpm.translate(error.message, error.values).catch(() => error.message)
         : (error as Error)?.message || String(error);
     return {
       status: 'error' as const,

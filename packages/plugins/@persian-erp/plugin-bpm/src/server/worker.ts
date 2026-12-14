@@ -84,9 +84,11 @@ export class ServiceTaskWorker {
       if (this.lastError) this.logger.info('bpm worker: the engine answers again');
       this.lastError = null;
     } catch (error) {
+      // The translation reads the database, which may be what failed: the English message then, as a rejection here
+      // would stop the worker and, unhandled, the server.
       const message =
         error instanceof BpmEngineError
-          ? await this.bpm.translate(error.message, error.values)
+          ? await this.bpm.translate(error.message, error.values).catch(() => error.message)
           : (error as Error).message;
       // Once per outage, not on every poll while the engine is down.
       if (message !== this.lastError) {
@@ -129,7 +131,17 @@ export class ServiceTaskWorker {
     );
     this.lastFetchAt = new Date();
     for (const task of tasks) {
-      await this.handle(engine, task, byTopic.get(task.topic) || []);
+      try {
+        await this.handle(engine, task, byTopic.get(task.topic) || []);
+      } catch (error) {
+        // One task the engine would not take back, such as one whose instance was cancelled meanwhile, must not hold up
+        // the others of the batch until their locks run out, nor read as the engine being down. The connection log
+        // already has the failed exchange.
+        this.logger.warn(`bpm worker: the service task ${task.id} was not finished: ${(error as Error).message}`, {
+          module: 'bpm',
+          taskId: task.id,
+        });
+      }
     }
     return tasks.length;
   }
@@ -189,11 +201,15 @@ export class ServiceTaskWorker {
   }
 }
 
-/** "<collection>:<id>" (decision 0007, section 4); a number when the ID is one. */
+/**
+ * "<collection>:<id>" (decision 0007, section 4); a number when the ID is one that a number keeps exactly. A string key
+ * with leading zeros, such as a national ID, or an integer past Number.MAX_SAFE_INTEGER stays a string.
+ */
 export function splitBusinessKey(businessKey: string | null): [string | null, string | number | null] {
   const match = /^([^:]+):(.+)$/.exec(businessKey || '');
   if (!match) return [null, null];
-  return [match[1], /^\d+$/.test(match[2]) ? Number(match[2]) : match[2]];
+  const id = match[2];
+  return [match[1], /^(0|[1-9]\d*)$/.test(id) && Number.isSafeInteger(Number(id)) ? Number(id) : id];
 }
 
 export default ServiceTaskWorker;
