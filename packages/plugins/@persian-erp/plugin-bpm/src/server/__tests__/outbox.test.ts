@@ -379,6 +379,25 @@ describe('bpm outbox', () => {
     expect(job.result.error).toBe(row.lastError);
   });
 
+  it('says the engine was away, not that no instance waited, when a message ran out of time unsent', async () => {
+    // 60 milliseconds.
+    await messageWorkflow(0.001);
+    engineAway = true;
+    await request();
+    await sleep(100);
+    await due();
+    await bpm.outbox.runOnce();
+    await sleep(500);
+    const [row] = await outbox();
+    expect(row.status).toBe('failed');
+    expect(row.lastError).toMatch(
+      /^The message payment-received of purchase_requests:\d+ could not be sent in time: The BPMN engine cannot be reached: connect ECONNREFUSED$/,
+    );
+    const [job] = await jobs();
+    expect(job.status).toBe(JOB_FAILED);
+    expect(job.result.error).toBe(row.lastError);
+  });
+
   it('fails a message node without a message name, before calling the engine', async () => {
     await workflowWith('bpm-message', { businessKey: 'purchase_requests:{{$context.data.id}}' });
     await request();
