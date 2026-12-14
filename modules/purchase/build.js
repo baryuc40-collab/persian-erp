@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Builds the «درخواست خرید» module of the BPMN proof of concept (STORY-083) on a fresh install with plugin-bpm, through
-// the same HTTP actions the NocoBase UI uses, then exports it with erpModules:export. The process itself is the model
-// bpmn/purchase-request.bpmn with its form bpmn/purchase-approve.form (Camunda 8) or bpmn/operaton/purchase-request.bpmn
-// (Operaton), deployed in Settings > BPMN engine; the module holds the data, pages, workflows and roles.
+// Builds the «درخواست خرید» module (STORY-107, on the BPMN proof of concept of STORY-083) on a fresh install with
+// plugin-bpm, through the same HTTP actions the NocoBase UI uses, then exports it with erpModules:export. The process
+// itself is the model bpmn/purchase-request.bpmn with its forms bpmn/purchase-approve.form and
+// bpmn/purchase-approve-finance.form (Camunda 8) or bpmn/operaton/purchase-request.bpmn (Operaton), deployed in
+// Settings > BPMN engine; the module holds the data, pages, workflows and roles.
 // The module file is never written by hand; to change the module, change this script and run it again.
 //
 // usage: node modules/purchase/build.js <base-url> <email> <password> [output file]
@@ -17,6 +18,8 @@ if (!baseURL || !account || !password) {
 
 const KEY = 'purchase';
 const COLLECTION = `${KEY}_requests`;
+// Requests at or above this amount (rials) also need «تأیید مالی» after the manager approves.
+const FINANCE_THRESHOLD_RIAL = 500000000; // 50,000,000 toman
 let token;
 
 async function call(action, body, { text = false } = {}) {
@@ -46,6 +49,7 @@ const STATUSES = [
   { value: 'pending', label: 'در انتظار تأیید', color: 'orange' },
   { value: 'ordered', label: 'سفارش داده شد', color: 'green' },
   { value: 'rejected', label: 'ردشده', color: 'red' },
+  { value: 'canceled', label: 'لغوشده', color: 'default' },
 ];
 
 const FIELDS = [
@@ -53,6 +57,10 @@ const FIELDS = [
   { name: 'amount', interface: 'currencyIRR', type: 'bigInt', uiSchema: { type: 'number', title: 'مبلغ', 'x-component': 'IranianCurrency', 'x-component-props': { unit: 'toman' } } },
   { name: 'description', interface: 'textarea', type: 'text', uiSchema: { type: 'string', title: 'توضیح', 'x-component': 'Input.TextArea' } },
   { name: 'status', interface: 'select', type: 'string', defaultValue: 'pending', uiSchema: { type: 'string', title: 'وضعیت', 'x-component': 'Select', enum: STATUSES } },
+  // When the requester asked to cancel, set only by the «لغو درخواست» button; the collection-trigger workflow
+  // watches it. It stays set, so the details of a request show that a cancel was asked for and when, even if it came
+  // after the last approval and the order went ahead.
+  { name: 'cancelRequestedAt', interface: 'datetime', type: 'date', uiSchema: { type: 'string', title: 'زمان درخواست لغو', 'x-component': 'DatePicker', 'x-component-props': { dateFormat: 'YYYY-MM-DD', showTime: true, timeFormat: 'HH:mm:ss' }, 'x-read-pretty': true } },
 ];
 
 const GROUP = { title: 'خرید', icon: 'ShoppingCartOutlined' };
@@ -78,12 +86,47 @@ const requestsPage = {
             { type: 'addNew', popup: { blocks: [{ type: 'createForm', resource: { binding: 'currentCollection' }, fields: ['title', 'amount', 'description'], actions: ['submit'] }] } },
           ],
           recordActions: [
-            { type: 'view', popup: { blocks: [{ type: 'details', resource: { binding: 'currentRecord' }, fields: ['title', 'amount', 'description', 'status', 'createdBy', 'createdAt'] }] } },
+            { type: 'view', popup: { blocks: [{ type: 'details', resource: { binding: 'currentRecord' }, fields: ['title', 'amount', 'description', 'status', 'createdBy', 'createdAt', 'cancelRequestedAt'] }] } },
+            // Asks first, then stamps the time of the ask; the collection-trigger workflow below sends the cancel
+            // message. The reaction below hides it once a request is decided or its cancel was already asked for, and
+            // the requester's «update» permission (see ROLES) is held to the same records.
+            {
+              key: 'cancelRequest',
+              type: 'updateRecord',
+              title: 'لغو درخواست',
+              settings: {
+                confirm: { enable: true, title: 'لغو درخواست خرید', content: 'این درخواست خرید لغو شود؟ اگر تأیید نهایی پیش از لغو ثبت شده باشد، سفارش انجام می‌شود.' },
+                assignValues: { cancelRequestedAt: '{{ ctx.date.preset.now }}' },
+                afterSuccess: { successMessage: 'درخواست لغو ثبت شد' },
+              },
+            },
           ],
         },
       ],
     },
   ],
+  reaction: {
+    items: [
+      {
+        type: 'setActionLinkageRules',
+        target: 'main.table.cancelRequest',
+        rules: [
+          {
+            key: 'onlyWhileCancelable',
+            title: 'فقط تا وقتی درخواست لغوشدنی است',
+            when: {
+              logic: '$or',
+              items: [
+                { path: 'record.status', operator: '$ne', value: 'pending' },
+                { path: 'record.cancelRequestedAt', operator: '$notEmpty' },
+              ],
+            },
+            then: [{ type: 'setActionState', state: 'hidden' }],
+          },
+        ],
+      },
+    ],
+  },
 };
 
 const inboxPage = {
@@ -160,30 +203,65 @@ async function workflow(values, node) {
   const [group] = await list('desktopRoutes', { title: GROUP.title, parentId: { $empty: true } });
   if (!group) throw new Error('the menu group was not created');
 
-  // The process: a new request starts it, and its two service tasks write the decision back on the request.
-  await workflow(
-    {
-      title: 'شروع فرایند درخواست خرید',
-      description: 'وقتی درخواست خرید تازه ثبت شود، فرایند BPMN «درخواست خرید» را با کلید همان درخواست شروع می‌کند تا کار «تأیید مدیر» به کارتابل مدیر خرید برود.',
-      type: 'collection',
-      enabled: true,
-      config: { mode: 1, collection: COLLECTION },
-    },
-    {
+  // The process: a new request starts it, with whether its amount needs «تأیید مالی» after the manager, and its
+  // three service tasks write the decision back on the request.
+  const startWorkflow = await call('workflows:create', {
+    title: 'شروع فرایند درخواست خرید',
+    description: `وقتی درخواست خرید تازه ثبت شود، مبلغ را با سقف ${FINANCE_THRESHOLD_RIAL} ریال تأیید مالی می‌سنجد و فرایند BPMN «درخواست خرید» را با کلید همان درخواست و نیاز به تأیید مالی شروع می‌کند تا کار «تأیید مدیر» به کارتابل مدیر خرید برود.`,
+    type: 'collection',
+    enabled: true,
+    config: { mode: 1, collection: COLLECTION },
+  });
+  // The "basic" engine compares the amount through NocoBase's own calculator, not inside the BPMN model, because a
+  // bigInt field value arrives as a string and a raw numeric comparison in Zeebe FEEL or JUEL would not coerce it
+  // safely. The model only ever sees the already-decided boolean, the same way it already does for «approved».
+  const financeCheck = await call(`workflows/${startWorkflow.id}/nodes:create`, {
+    type: 'condition',
+    title: 'مبلغ به سقف تأیید مالی رسیده؟',
+    config: { rejectOnFalse: false, engine: 'basic', calculation: { group: { type: 'and', calculations: [{ calculator: 'gte', operands: ['{{$context.data.amount}}', FINANCE_THRESHOLD_RIAL] }] } } },
+  });
+  for (const [branchIndex, needsFinance, title] of [
+    [1, true, 'شروع فرایند (با تأیید مالی)'],
+    [0, false, 'شروع فرایند (بدون تأیید مالی)'],
+  ]) {
+    await call(`workflows/${startWorkflow.id}/nodes:create`, {
       type: 'bpm-start',
-      title: 'شروع فرایند درخواست خرید',
-      config: { processKey: 'purchase_request', businessKey: `${COLLECTION}:{{$context.data.id}}`, variables: [{ name: 'recordId', value: '{{$context.data.id}}' }] },
-    },
-  );
+      title,
+      upstreamId: financeCheck.id,
+      branchIndex,
+      config: {
+        processKey: 'purchase_request',
+        businessKey: `${COLLECTION}:{{$context.data.id}}`,
+        variables: [{ name: 'recordId', value: '{{$context.data.id}}' }, { name: 'needsFinance', value: needsFinance }],
+      },
+    });
+  }
   for (const [topic, status, title, description] of [
-    ['place-order', 'ordered', 'ثبت سفارش خرید', 'وقتی مدیر خرید درخواست را تأیید کند، کار سرویس «ثبت سفارش» فرایند وضعیت درخواست را «سفارش داده شد» می‌کند.'],
-    ['reject-request', 'rejected', 'ثبت رد درخواست خرید', 'وقتی مدیر خرید درخواست را رد کند، کار سرویس «ثبت رد» فرایند وضعیت درخواست را «ردشده» می‌کند.'],
+    ['place-order', 'ordered', 'ثبت سفارش خرید', 'وقتی مدیر خرید (یا پس از آن مدیر مالی) درخواست را تأیید کند، کار سرویس «ثبت سفارش» فرایند وضعیت درخواست را «سفارش داده شد» می‌کند.'],
+    ['reject-request', 'rejected', 'ثبت رد درخواست خرید', 'وقتی مدیر خرید یا مدیر مالی درخواست را رد کند، کار سرویس «ثبت رد» فرایند وضعیت درخواست را «ردشده» می‌کند.'],
+    ['cancel-request', 'canceled', 'ثبت لغو درخواست خرید', 'وقتی درخواست‌دهنده پیش از تصمیم مدیر یا مدیر مالی درخواست را لغو کند، کار سرویس «ثبت لغو» فرایند وضعیت درخواست را «لغوشده» می‌کند.'],
   ]) {
     await workflow(
       { title, description, type: 'bpm-service-task', enabled: true, config: { topic } },
       { type: 'update', title: 'وضعیت درخواست', config: { collection: COLLECTION, params: { filter: { id: '{{$context.recordId}}' }, values: { status } } } },
     );
   }
+  // The «لغو درخواست» button only stamps the time of the ask; while the request is still pending, this is what
+  // actually tells the running process to take its cancellation path, by business key, the same way the start does.
+  await workflow(
+    {
+      title: 'لغو درخواست خرید توسط درخواست‌دهنده',
+      description: 'وقتی درخواست‌دهنده روی یک درخواست هنوز در انتظار «لغو درخواست» را بزند، پیام لغو را برای فرایند BPMN همان درخواست می‌فرستد.',
+      type: 'collection',
+      enabled: true,
+      config: { mode: 2, collection: COLLECTION, changed: ['cancelRequestedAt'], condition: { $and: [{ cancelRequestedAt: { $notEmpty: true } }, { status: { $eq: 'pending' } }] }, appends: [] },
+    },
+    {
+      type: 'bpm-message',
+      title: 'ارسال پیام لغو',
+      config: { messageName: 'purchase_request_cancel', businessKey: `${COLLECTION}:{{$context.data.id}}` },
+    },
+  );
 
   // Roles. The manager role is the candidate group of the «تأیید مدیر» task, so its name is the one in the model.
   const routes = [group];
@@ -194,11 +272,29 @@ async function workflow(values, node) {
   }
   const allFields = [...SYSTEM_FIELDS, ...FIELDS].map((field) => field.name);
   const [own] = await list('dataSourcesRolesResourcesScopes', { key: 'own' });
+  // The requests the «لغو درخواست» button may still stamp: the user's own, pending, not asked to cancel yet.
+  const cancelable = await call('dataSourcesRolesResourcesScopes:create', {
+    key: `${KEY}_own_cancelable`,
+    name: 'رکوردهای خود که هنوز لغوشدنی است',
+    resourceName: COLLECTION,
+    dataSourceKey: 'main',
+    scope: { $and: [{ createdById: '{{ ctx.state.currentUser.id }}' }, { status: { $eq: 'pending' } }, { cancelRequestedAt: { $empty: true } }] },
+  });
   const ROLES = [
-    // Writes requests and sees only their own.
-    { name: `${KEY}_requester`, title: 'درخواست‌دهنده‌ی خرید', actions: [{ name: 'view', fields: allFields, scopeId: own.id }, { name: 'create', fields: ['title', 'amount', 'description'] }] },
+    // Writes requests, sees only their own, and may ask to cancel one of their own still-pending requests, once.
+    {
+      name: `${KEY}_requester`,
+      title: 'درخواست‌دهنده‌ی خرید',
+      actions: [
+        { name: 'view', fields: allFields, scopeId: own.id },
+        { name: 'create', fields: ['title', 'amount', 'description'] },
+        { name: 'update', fields: ['cancelRequestedAt'], scopeId: cancelable.id },
+      ],
+    },
     // Sees every request and decides on them in the task inbox.
     { name: `${KEY}_manager`, title: 'مدیر خرید', actions: [{ name: 'view', fields: allFields }] },
+    // The candidate group of «تأیید مالی»: the second approval, only for requests at or above the finance threshold.
+    { name: `${KEY}_finance`, title: 'مدیر مالی', actions: [{ name: 'view', fields: allFields }] },
   ];
   for (const { name, title, actions } of ROLES) {
     await call('roles:create', { name, title, snippets: ['!pm', '!pm.*', '!ui.*'], allowNewMenu: false, allowConfigure: false });
@@ -214,8 +310,8 @@ async function workflow(values, node) {
   await call('erpModules:create', {
     key: KEY,
     title: 'درخواست خرید',
-    version: '1.0.0',
-    description: 'درخواست خرید با تأیید مدیر در فرایند BPMN (نمونه‌ی اثبات مفهوم اپیک ۰۱۶). به پلاگین موتور BPMN و استقرار مدل bpmn/purchase-request.bpmn و فرم bpmn/purchase-approve.form نیاز دارد (با Operaton، مدل bpmn/operaton/purchase-request.bpmn).',
+    version: '2.0.0',
+    description: 'درخواست خرید در فرایند BPMN (اپیک ۰۱۶): تأیید مدیر، و برای درخواست‌های بالای سقف هم تأیید مالی؛ درخواست‌دهنده می‌تواند پیش از تصمیم لغو کند. به پلاگین موتور BPMN و استقرار مدل bpmn/purchase-request.bpmn و فرم‌های bpmn/purchase-approve.form و bpmn/purchase-approve-finance.form نیاز دارد (با Operaton، مدل bpmn/operaton/purchase-request.bpmn).',
     groupSchemaUid: group.schemaUid,
   });
   const exported = JSON.parse(await call(`erpModules:export?filterByTk=${KEY}`, undefined, { text: true }));
