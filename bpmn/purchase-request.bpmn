@@ -20,8 +20,8 @@
     <bpmn:exclusiveGateway id="gw" name="تأیید شد؟" />
     <bpmn:sequenceFlow id="yes" name="بله" sourceRef="gw" targetRef="gwFinance"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">=approved = true</bpmn:conditionExpression></bpmn:sequenceFlow>
     <bpmn:sequenceFlow id="no" name="خیر" sourceRef="gw" targetRef="reject"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">=approved = false</bpmn:conditionExpression></bpmn:sequenceFlow>
-    <bpmn:exclusiveGateway id="gwFinance" name="نیاز به تأیید مالی؟" />
-    <bpmn:sequenceFlow id="needsFinance" name="بله" sourceRef="gwFinance" targetRef="approveFinance"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">=needsFinance = true</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:exclusiveGateway id="gwFinance" name="نیاز به تأیید مالی؟" default="needsFinance" />
+    <bpmn:sequenceFlow id="needsFinance" name="بله" sourceRef="gwFinance" targetRef="approveFinance" />
     <bpmn:sequenceFlow id="skipFinance" name="خیر" sourceRef="gwFinance" targetRef="order"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">=needsFinance = false</bpmn:conditionExpression></bpmn:sequenceFlow>
     <bpmn:userTask id="approveFinance" name="تأیید مالی">
       <bpmn:extensionElements>

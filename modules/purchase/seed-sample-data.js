@@ -72,54 +72,59 @@ async function eventually(check, timeout = 20000) {
   }
   const tokens = {};
   for (const [key, user] of Object.entries(USERS)) {
-    tokens[key] = (await call(undefined, user.role, 'auth:signIn', { account: user.email, password: DEMO_PASSWORD }))
-      .token;
+    tokens[key] = (
+      await call(undefined, user.role, 'auth:signIn', { account: user.email, password: DEMO_PASSWORD })
+    ).token;
   }
   const as = (key) => ({ token: tokens[key], role: USERS[key].role });
 
-  const idOf = async (title) => (await list(adminToken, 'root', 'purchase_requests', { title }))[0].id;
-  const statusOf = async (title) => (await list(adminToken, 'root', 'purchase_requests', { title }))[0]?.status;
-  const waitForStatus = (title, status) =>
+  // Every request is followed by the id it was created with, never by its title, so a second run (the same titles
+  // again) acts on its own requests only.
+  const statusOf = async (id) => (await list(adminToken, 'root', 'purchase_requests', { id }))[0]?.status;
+  const waitForStatus = (id, status) =>
     eventually(async () => {
-      const found = await statusOf(title);
-      if (found !== status) throw new Error(`"${title}" is "${found}", not "${status}" yet`);
+      const found = await statusOf(id);
+      if (found !== status) throw new Error(`request ${id} is "${found}", not "${status}" yet`);
     });
 
-  const myTask = (who, title) =>
+  const myTask = (who, id) =>
     eventually(async () => {
       const { token, role } = as(who);
       const tasks = await call(token, role, 'bpmTasks:list');
-      const task = tasks.find((t) => t.record?.title === title);
-      if (!task) throw new Error(`no task yet for "${title}"`);
+      const task = tasks.find((t) => t.record && String(t.record.id) === String(id));
+      if (!task) throw new Error(`no task yet for request ${id}`);
       return task;
     });
 
-  const decide = async (who, title, values) => {
+  const decide = async (who, id, values) => {
     const { token, role } = as(who);
-    const task = await myTask(who, title);
+    const task = await myTask(who, id);
     await call(token, role, `bpmTasks:complete?filterByTk=${task.id}`, values);
   };
 
-  // A fresh run suffix so this script can be run more than once without clashing with earlier sample data.
-  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
   const REQUESTS = [
     // [title, amount in toman, description]
-    [`خرید کاغذ A4 ${stamp}`, '2000000', 'برای واحد اداری'],
-    [`خرید تجهیزات شبکه ${stamp}`, '8000000', 'سوییچ و کابل‌کشی طبقه‌ی دوم'],
-    [`خرید نرم‌افزار حسابداری ${stamp}`, '65000000', 'لایسنس سالانه، تمدید خودکار'],
-    [`خرید خودروی اداری ${stamp}`, '950000000', 'برای واحد پخش، جایگزین خودروی فرسوده'],
-    [`خرید میز و صندلی ${stamp}`, '15000000', 'برای اتاق جلسات طبقه‌ی سوم'],
-    [`خرید سرور پشتیبان ${stamp}`, '720000000', 'برای مرکز داده، پشتیبان‌گیری شبانه'],
-    [`خرید چاپگر ${stamp}`, '4000000', 'برای واحد مالی'],
+    ['خرید کاغذ A4', '2000000', 'برای واحد اداری'],
+    ['خرید تجهیزات شبکه', '8000000', 'سوییچ و کابل‌کشی طبقه‌ی دوم'],
+    ['خرید نرم‌افزار حسابداری', '65000000', 'لایسنس سالانه، تمدید خودکار'],
+    ['خرید خودروی اداری', '950000000', 'برای واحد پخش، جایگزین خودروی فرسوده'],
+    ['خرید میز و صندلی', '15000000', 'برای اتاق جلسات طبقه‌ی سوم'],
+    ['خرید سرور پشتیبان', '720000000', 'برای مرکز داده، پشتیبان‌گیری شبانه'],
+    ['خرید چاپگر', '4000000', 'برای واحد مالی'],
   ];
-  const [paper, network, software, car, desk, server, printer] = REQUESTS.map((r) => r[0]);
-
+  const ids = [];
   for (const [title, amount, description] of REQUESTS) {
     const { token, role } = as('requester');
     // The field stores rials (STORY-054); this script, unlike the browser's IranianCurrency input, talks to the
     // API directly, so the toman amount above is converted here instead.
-    await call(token, role, 'purchase_requests:create', { title, amount: String(Number(amount) * 10), description });
+    const created = await call(token, role, 'purchase_requests:create', {
+      title,
+      amount: String(Number(amount) * 10),
+      description,
+    });
+    ids.push(created.id);
   }
+  const [paper, network, software, car, desk, server, printer] = ids;
   console.log(`created ${REQUESTS.length} requests as ${USERS.requester.nickname}`);
 
   // 1) small amount, still waiting on the manager: no action, so the inbox and the monitoring page have something.
@@ -147,15 +152,16 @@ async function eventually(check, timeout = 20000) {
   await decide('finance', server, { approved: false, financeNote: 'به سال مالی بعد موکول شود' });
   await waitForStatus(server, 'rejected');
 
-  // 7) the requester cancels it before anyone decides.
+  // 7) the requester cancels it before anyone decides, as the «لغو درخواست» button does.
+  await myTask('manager', printer);
   const { token: requesterToken, role: requesterRole } = as('requester');
-  await call(requesterToken, requesterRole, `purchase_requests:update?filterByTk=${await idOf(printer)}`, {
-    cancelRequested: true,
+  await call(requesterToken, requesterRole, `purchase_requests:update?filterByTk=${printer}`, {
+    cancelRequestedAt: new Date().toISOString(),
   });
   await waitForStatus(printer, 'canceled');
 
   console.log('sample data ready:');
-  for (const [title] of REQUESTS) console.log(`  ${await statusOf(title)}\t${title}`);
+  for (const [index, [title]] of REQUESTS.entries()) console.log(`  ${await statusOf(ids[index])}\t${title}`);
 })().catch((error) => {
   console.error(error.message);
   process.exit(1);

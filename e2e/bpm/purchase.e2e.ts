@@ -230,9 +230,10 @@ test('a large purchase request needs finance approval too, before it is ordered 
 
   await eventually(async () => expect(await statusOf(api, title)).toBe('ordered'));
   await openMenu(requester, 'درخواست‌های خرید');
-  await expect(
-    requester.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: title }),
-  ).toContainText('سفارش داده شد');
+  const ordered = requester.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: title });
+  await expect(ordered).toContainText('سفارش داده شد');
+  // A decided request can no longer be canceled, so its row has no «لغو درخواست».
+  await expect(ordered.getByRole('button', { name: 'لغو درخواست' })).toHaveCount(0);
 });
 
 test('a requester cancels a still-pending purchase request (STORY-107)', async ({ browser, playwright, baseURL }) => {
@@ -253,14 +254,20 @@ test('a requester cancels a still-pending purchase request (STORY-107)', async (
   await expect(await inboxRow(manager, title)).toContainText('درخواست خرید');
 
   await row.getByRole('button', { name: 'لغو درخواست' }).click();
-  // The button only sets a flag; the collection-trigger workflow that sends the cancel message and the service
-  // task that writes «لغوشده» back run after it. The table's own «تازه‌سازی» does not pick up the new status on an
-  // already-mounted row, so, as with the approved and rejected requests above, the page is opened again.
+  // The button asks first, then only stamps the time of the ask; the collection-trigger workflow that sends the
+  // cancel message and the service task that writes «لغوشده» back run after it.
+  const confirm = requester.getByRole('dialog').filter({ hasText: 'این درخواست خرید لغو شود؟' });
+  const updated = requester.waitForResponse((res) => res.url().includes(`${COLLECTION}:update`));
+  await confirm.getByRole('button', { name: 'تأیید' }).click();
+  expect((await updated).ok()).toBeTruthy();
+  // The table's own «تازه‌سازی» does not pick up the new status on an already-mounted row, so, as with the approved
+  // and rejected requests above, the page is opened again.
   await eventually(async () => {
     await openMenu(requester, 'درخواست‌های خرید');
     await expect(row).toContainText('لغوشده');
   });
   expect(await statusOf(api, title)).toBe('canceled');
+  await expect(row.getByRole('button', { name: 'لغو درخواست' })).toHaveCount(0);
 
   // The manager's own task for it is gone: canceled before any decision.
   const inbox = manager

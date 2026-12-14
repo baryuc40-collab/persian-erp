@@ -333,7 +333,11 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
 
   it('reads an instance: where it waits, its tasks, and whether the searches have it (STORY-095)', async () => {
     const since = new Date(Date.now() - 60000);
-    const { instanceId } = await engine.start('purchase_request', key(6), { recordId: 6, amount: 10, needsFinance: false });
+    const { instanceId } = await engine.start('purchase_request', key(6), {
+      recordId: 6,
+      amount: 10,
+      needsFinance: false,
+    });
     const state = await later(async () => {
       const found = await engine.getInstance(instanceId);
       expect(found).toMatchObject({
@@ -411,9 +415,9 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
 
     // Not ready for the order yet: still waiting on finance.
     const topics = [{ name: 'place-order', lockMs: 1000 }];
-    expect(
-      (await engine.fetchServiceTasks('test-worker', topics, 10)).filter((t) => t.businessKey === key(7)),
-    ).toEqual([]);
+    expect((await engine.fetchServiceTasks('test-worker', topics, 10)).filter((t) => t.businessKey === key(7))).toEqual(
+      [],
+    );
 
     await engine.completeUserTask(financeTask.id, { approved: true });
     const order = await later(async () => {
@@ -447,6 +451,20 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
       return mine;
     });
     expect(fetched.map((t) => t.topic)).toEqual(['reject-request']);
+  }, 120000);
+
+  it('sends a request started without needsFinance to finance approval too, not to a stuck gateway (STORY-107)', async () => {
+    // A start that does not say (a workflow made before STORY-107, or a start by hand) takes the default flow of the
+    // gateway. Without one, the manager's «approve» would fail on Operaton and stop in an incident on Camunda 8.
+    await engine.start('purchase_request', key(12), { recordId: 12 });
+    const managerTask = await openTask(key(12));
+    await engine.completeUserTask(managerTask.id, { approved: true });
+    const financeTask = await later(async () => {
+      const [found] = await engine.listUserTasks({ candidateGroups: ['purchase_finance'], businessKey: key(12) });
+      expect(found).toBeTruthy();
+      return found;
+    });
+    expect(financeTask).toMatchObject({ taskKey: 'approveFinance', businessKey: key(12) });
   }, 120000);
 
   it('cancels a purchase request the requester asked to cancel while it waits for the manager (STORY-107)', async () => {
@@ -488,17 +506,21 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
   }, 120000);
 
   // Operaton's model has no due date on its approval tasks (documented limitation, decision left open in STORY-107).
-  it.runIf(engineCase.name === 'Camunda 8')('schedules a due date on the manager approval task (STORY-107)', async () => {
-    const { instanceId } = await engine.start('purchase_request', key(11), { recordId: 11, needsFinance: false });
-    const state = await later(async () => {
-      const found = await engine.getInstance(instanceId);
-      expect(found.tasks.length).toBeGreaterThan(0);
-      return found;
-    });
-    const dueAt = state.tasks[0].dueAt;
-    expect(dueAt).not.toBeNull();
-    const hours = (new Date(dueAt).getTime() - Date.now()) / (3600 * 1000);
-    expect(hours).toBeGreaterThan(40);
-    expect(hours).toBeLessThan(56);
-  }, 60000);
+  it.runIf(engineCase.name === 'Camunda 8')(
+    'schedules a due date on the manager approval task (STORY-107)',
+    async () => {
+      const { instanceId } = await engine.start('purchase_request', key(11), { recordId: 11, needsFinance: false });
+      const state = await later(async () => {
+        const found = await engine.getInstance(instanceId);
+        expect(found.tasks.length).toBeGreaterThan(0);
+        return found;
+      });
+      const dueAt = state.tasks[0].dueAt;
+      expect(dueAt).not.toBeNull();
+      const hours = (new Date(dueAt).getTime() - Date.now()) / (3600 * 1000);
+      expect(hours).toBeGreaterThan(40);
+      expect(hours).toBeLessThan(56);
+    },
+    60000,
+  );
 });

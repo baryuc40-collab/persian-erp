@@ -57,10 +57,10 @@ const FIELDS = [
   { name: 'amount', interface: 'currencyIRR', type: 'bigInt', uiSchema: { type: 'number', title: 'مبلغ', 'x-component': 'IranianCurrency', 'x-component-props': { unit: 'toman' } } },
   { name: 'description', interface: 'textarea', type: 'text', uiSchema: { type: 'string', title: 'توضیح', 'x-component': 'Input.TextArea' } },
   { name: 'status', interface: 'select', type: 'string', defaultValue: 'pending', uiSchema: { type: 'string', title: 'وضعیت', 'x-component': 'Select', enum: STATUSES } },
-  // Set only by the «لغو درخواست» button; the collection-trigger workflow watches it and never clears it back to
-  // false, so a request shows how it reached «لغوشده» even after the fact. Not shown in any page: the status column
-  // already says so once the process has acted on it.
-  { name: 'cancelRequested', interface: 'checkbox', type: 'boolean', defaultValue: false, uiSchema: { type: 'boolean', title: 'درخواست لغو', 'x-component': 'Checkbox' } },
+  // When the requester asked to cancel, set only by the «لغو درخواست» button; the collection-trigger workflow
+  // watches it. It stays set, so the details of a request show that a cancel was asked for and when, even if it came
+  // after the last approval and the order went ahead.
+  { name: 'cancelRequestedAt', interface: 'datetime', type: 'date', uiSchema: { type: 'string', title: 'زمان درخواست لغو', 'x-component': 'DatePicker', 'x-component-props': { dateFormat: 'YYYY-MM-DD', showTime: true, timeFormat: 'HH:mm:ss' }, 'x-read-pretty': true } },
 ];
 
 const GROUP = { title: 'خرید', icon: 'ShoppingCartOutlined' };
@@ -86,16 +86,47 @@ const requestsPage = {
             { type: 'addNew', popup: { blocks: [{ type: 'createForm', resource: { binding: 'currentCollection' }, fields: ['title', 'amount', 'description'], actions: ['submit'] }] } },
           ],
           recordActions: [
-            { type: 'view', popup: { blocks: [{ type: 'details', resource: { binding: 'currentRecord' }, fields: ['title', 'amount', 'description', 'status', 'createdBy', 'createdAt'] }] } },
-            // Only the requester's own «update» action reaches this field (see ROLES below), and only while the
-            // request is still pending does the collection-trigger workflow act on it; clicking it on a decided
-            // request is a harmless no-op, and its status column already shows why.
-            { type: 'updateRecord', title: 'لغو درخواست', settings: { assignValues: { cancelRequested: true } } },
+            { type: 'view', popup: { blocks: [{ type: 'details', resource: { binding: 'currentRecord' }, fields: ['title', 'amount', 'description', 'status', 'createdBy', 'createdAt', 'cancelRequestedAt'] }] } },
+            // Asks first, then stamps the time of the ask; the collection-trigger workflow below sends the cancel
+            // message. The reaction below hides it once a request is decided or its cancel was already asked for, and
+            // the requester's «update» permission (see ROLES) is held to the same records.
+            {
+              key: 'cancelRequest',
+              type: 'updateRecord',
+              title: 'لغو درخواست',
+              settings: {
+                confirm: { enable: true, title: 'لغو درخواست خرید', content: 'این درخواست خرید لغو شود؟ اگر تأیید نهایی پیش از لغو ثبت شده باشد، سفارش انجام می‌شود.' },
+                assignValues: { cancelRequestedAt: '{{ ctx.date.preset.now }}' },
+                afterSuccess: { successMessage: 'درخواست لغو ثبت شد' },
+              },
+            },
           ],
         },
       ],
     },
   ],
+  reaction: {
+    items: [
+      {
+        type: 'setActionLinkageRules',
+        target: 'main.table.cancelRequest',
+        rules: [
+          {
+            key: 'onlyWhileCancelable',
+            title: 'فقط تا وقتی درخواست لغوشدنی است',
+            when: {
+              logic: '$or',
+              items: [
+                { path: 'record.status', operator: '$ne', value: 'pending' },
+                { path: 'record.cancelRequestedAt', operator: '$notEmpty' },
+              ],
+            },
+            then: [{ type: 'setActionState', state: 'hidden' }],
+          },
+        ],
+      },
+    ],
+  },
 };
 
 const inboxPage = {
@@ -215,15 +246,15 @@ async function workflow(values, node) {
       { type: 'update', title: 'وضعیت درخواست', config: { collection: COLLECTION, params: { filter: { id: '{{$context.recordId}}' }, values: { status } } } },
     );
   }
-  // The «لغو درخواست» button only sets this flag; while the request is still pending, this is what actually tells
-  // the running process to take its cancellation path, by business key, the same way the start does.
+  // The «لغو درخواست» button only stamps the time of the ask; while the request is still pending, this is what
+  // actually tells the running process to take its cancellation path, by business key, the same way the start does.
   await workflow(
     {
       title: 'لغو درخواست خرید توسط درخواست‌دهنده',
-      description: 'وقتی درخواست‌دهنده پرچم «درخواست لغو» را روی یک درخواست هنوز در انتظار بزند، پیام لغو را برای فرایند BPMN همان درخواست می‌فرستد.',
+      description: 'وقتی درخواست‌دهنده روی یک درخواست هنوز در انتظار «لغو درخواست» را بزند، پیام لغو را برای فرایند BPMN همان درخواست می‌فرستد.',
       type: 'collection',
       enabled: true,
-      config: { mode: 2, collection: COLLECTION, changed: ['cancelRequested'], condition: { $and: [{ cancelRequested: { $eq: true } }, { status: { $eq: 'pending' } }] }, appends: [] },
+      config: { mode: 2, collection: COLLECTION, changed: ['cancelRequestedAt'], condition: { $and: [{ cancelRequestedAt: { $notEmpty: true } }, { status: { $eq: 'pending' } }] }, appends: [] },
     },
     {
       type: 'bpm-message',
@@ -241,15 +272,23 @@ async function workflow(values, node) {
   }
   const allFields = [...SYSTEM_FIELDS, ...FIELDS].map((field) => field.name);
   const [own] = await list('dataSourcesRolesResourcesScopes', { key: 'own' });
+  // The requests the «لغو درخواست» button may still stamp: the user's own, pending, not asked to cancel yet.
+  const cancelable = await call('dataSourcesRolesResourcesScopes:create', {
+    key: `${KEY}_own_cancelable`,
+    name: 'رکوردهای خود که هنوز لغوشدنی است',
+    resourceName: COLLECTION,
+    dataSourceKey: 'main',
+    scope: { $and: [{ createdById: '{{ ctx.state.currentUser.id }}' }, { status: { $eq: 'pending' } }, { cancelRequestedAt: { $empty: true } }] },
+  });
   const ROLES = [
-    // Writes requests, sees only their own, and may flag one of their own still-pending requests for cancellation.
+    // Writes requests, sees only their own, and may ask to cancel one of their own still-pending requests, once.
     {
       name: `${KEY}_requester`,
       title: 'درخواست‌دهنده‌ی خرید',
       actions: [
         { name: 'view', fields: allFields, scopeId: own.id },
         { name: 'create', fields: ['title', 'amount', 'description'] },
-        { name: 'update', fields: ['cancelRequested'], scopeId: own.id },
+        { name: 'update', fields: ['cancelRequestedAt'], scopeId: cancelable.id },
       ],
     },
     // Sees every request and decides on them in the task inbox.
