@@ -371,6 +371,39 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
     });
   }, 60000);
 
+  it('sets and clears the due date of an open task, and leaves a done task alone (STORY-102)', async () => {
+    const { instanceId } = await engine.start('purchase_request', key(20), {
+      recordId: 20,
+      amount: 10,
+      needsFinance: false,
+    });
+    const task = await openTask(key(20));
+    const dueAt = '2026-12-20T06:30:00.000Z';
+    await engine.setTaskDueDate(task.id, dueAt);
+    await later(async () => {
+      expect((await engine.getInstance(instanceId)).tasks).toEqual([
+        {
+          id: task.id,
+          name: 'تأیید مدیر',
+          taskKey: 'approve',
+          assignee: null,
+          candidateGroups: ['purchase_manager'],
+          created: expect.any(String),
+          dueAt,
+        },
+      ]);
+      expect((await engine.getUserTask(task.id)).dueAt).toBe(dueAt);
+    });
+    // The same moment as the inbox gives, in UTC.
+    const { tasks } = await engine.getInstance(instanceId);
+    expect(new Date(tasks[0].created).getTime()).toBe(new Date(task.created).getTime());
+
+    await engine.setTaskDueDate(task.id, null);
+    await later(async () => expect((await engine.getInstance(instanceId)).tasks[0].dueAt).toBeNull());
+    await engine.completeUserTask(task.id, { approved: false });
+    await expect(engine.setTaskDueDate(task.id, dueAt)).resolves.toBeUndefined();
+  }, 60000);
+
   it('sends a message that may come before its instance waits, once for one message ID', async () => {
     const options = { ttlMs: 60000, messageId: `contract-${run}` };
     // Camunda 8 keeps it for the instance; Operaton says nobody took it, and the outbox sends it again later.

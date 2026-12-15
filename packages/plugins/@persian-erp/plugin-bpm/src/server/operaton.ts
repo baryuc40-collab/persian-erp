@@ -41,6 +41,19 @@ const fromOperatonDate = (text: string | null | undefined) =>
   text ? new Date(text.replace(/([+-]\d{2})(\d{2})$/, '$1:$2')).toISOString() : null;
 // Pages of the history queries; a page that comes back full is followed by the next one.
 const PAGE = 500;
+// The fields of a task that an update (PUT /task/{id}) sets, besides its due date.
+const TASK_FIELDS = [
+  'name',
+  'description',
+  'priority',
+  'assignee',
+  'owner',
+  'delegationState',
+  'followUp',
+  'parentTaskId',
+  'caseInstanceId',
+  'tenantId',
+];
 // Where an instance waits is a task or event inside it, not the process or a container around them.
 const CONTAINERS = ['processDefinition', 'subProcess', 'eventSubProcess', 'multiInstanceBody', 'transaction'];
 
@@ -232,6 +245,7 @@ export class OperatonEngine implements BpmEngine {
       assignee: row.assignee ?? null,
       candidateGroups: links.filter((l) => l.groupId).map((l) => l.groupId),
       created: row.created,
+      dueAt: fromOperatonDate(row.due),
     };
   }
 
@@ -257,6 +271,23 @@ export class OperatonEngine implements BpmEngine {
 
   async completeUserTask(taskId: string, variables?: Variables) {
     await this.call('POST', `/task/${encodeURIComponent(taskId)}/complete`, { variables: toOperaton(variables) });
+  }
+
+  async setTaskDueDate(taskId: string, dueAt: string | null) {
+    const id = encodeURIComponent(taskId);
+    let task: Row;
+    try {
+      task = await this.call<Row>('GET', `/task/${id}`);
+    } catch (error) {
+      if (error instanceof BpmEngineError && error.status === 404) return;
+      throw error;
+    }
+    // The API changes a task only as a whole: PUT sets each of these fields, so the ones that stay are sent as they are.
+    const kept = TASK_FIELDS.map((name) => [name, task[name] ?? null]);
+    await this.call('PUT', `/task/${id}`, {
+      ...Object.fromEntries(kept),
+      due: dueAt ? toOperatonDate(new Date(dueAt)) : null,
+    });
   }
 
   async fetchServiceTasks(workerId: string, topics: { name: string; lockMs: number }[], max: number) {
@@ -325,8 +356,10 @@ export class OperatonEngine implements BpmEngine {
           return {
             id: task.id,
             name: task.name ?? null,
+            taskKey: task.taskDefinitionKey,
             assignee: task.assignee ?? null,
             candidateGroups: links.filter((l) => l.groupId).map((l) => l.groupId),
+            created: fromOperatonDate(task.created),
             dueAt: fromOperatonDate(task.due),
           };
         }),

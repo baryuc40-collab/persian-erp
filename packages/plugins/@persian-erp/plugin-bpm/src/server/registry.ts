@@ -1,6 +1,6 @@
 import { EXECUTION_STATUS, JOB_STATUS } from '@nocobase/plugin-workflow';
 import type { Transaction } from 'sequelize';
-import { BpmEngineError, InstanceState } from './engine';
+import { BpmEngine, BpmEngineError, InstanceState } from './engine';
 import type { PluginBpmServer } from './plugin';
 import { splitBusinessKey } from './worker';
 
@@ -277,6 +277,8 @@ export class BpmRegistry {
     const recordId = context.data?.[primaryKey as string];
     const businessKey = collection && recordId !== undefined && recordId !== null ? `${collection}:${recordId}` : null;
     const status = STATUS_OF_EXECUTION.get(execution.get('status')) ?? 'active';
+    // The deadline of the node it waits at, counted from when the node's job started (STORY-102).
+    const due = node ? await this.bpm.deadlines.deadline(process, node.get('key'), job.get('createdAt')) : null;
     return this.upsert('nocobase', String(id), {
       processId: process.get('id'),
       processKey: key,
@@ -290,6 +292,7 @@ export class BpmRegistry {
       currentStepId: node ? node.get('key') : null,
       assigneeId: assignees[0] ?? null,
       candidateGroups: null,
+      dueAt: due,
       startedAt: execution.get('startedAt') || execution.get('createdAt'),
       endedAt: OPEN_STATUSES.includes(status) ? null : execution.get('updatedAt'),
     });
@@ -302,7 +305,54 @@ export class BpmRegistry {
     if (!state) return null;
     const process = await this.processOf('camunda', state.processKey);
     if (!process) return null;
+    await this.keepDeadlines(engine, state, process);
     return this.upsert('camunda', id, this.valuesOf(state, process), event);
+  }
+
+  /**
+   * The deadline of each open task whose step has one in its process (STORY-102), written to the engine when the
+   * engine has another one, such as the calendar days of the model's own due date. The row takes the plugin's
+   * deadline; a write that fails is tried again on the next read.
+   */
+  private async keepDeadlines(engine: BpmEngine, state: InstanceState, process: Row) {
+    for (const task of state.tasks) {
+      const due = await this.bpm.deadlines.deadline(process, task.taskKey, task.created);
+      if (!due || same(due, task.dueAt)) continue;
+      const dueAt = due.toISOString();
+      try {
+        await this.bpm.events.track(
+          'task.deadline',
+          {
+            processKey: state.processKey,
+            businessKey: state.businessKey,
+            instanceId: state.instanceId,
+            taskId: task.id,
+            detail: { task: task.taskKey, dueAt, before: task.dueAt },
+          },
+          () => engine.setTaskDueDate(task.id, dueAt),
+        );
+      } catch (error) {
+        this.warn('the deadline of a task was not written to the engine', error);
+      }
+      task.dueAt = dueAt;
+    }
+  }
+
+  /**
+   * Reads the open instances of the processes with deadlines again, so their deadlines follow a change of the working
+   * calendars or holidays (STORY-102); returns how many it asked for.
+   */
+  async recountDeadlines() {
+    const ids = [...(await this.processMap()).values()]
+      .filter((row) => Object.keys(row.get('deadlines') || {}).length)
+      .map((row) => row.get('id'));
+    if (!ids.length) return 0;
+    const rows = await this.instances.find({
+      filter: { processId: { $in: ids }, status: { $in: OPEN_STATUSES } },
+      fields: ['builder', 'instanceId'],
+    });
+    for (const row of rows) this.schedule(row.get('builder'), row.get('instanceId'));
+    return rows.length;
   }
 
   private valuesOf(state: InstanceState, process: Row): Values {

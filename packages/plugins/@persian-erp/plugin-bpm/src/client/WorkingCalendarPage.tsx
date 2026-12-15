@@ -1,0 +1,347 @@
+// Settings > BPMN engine > Working calendar (STORY-102): the working days and hours of the default calendar, and the
+// holidays of each year on the Jalali calendar. The server counts the deadlines of tasks on them. Talks to the server
+// only through `api`, so the v1 and v2 clients both use it (see client/plugin.tsx and client-v2/plugin.tsx).
+
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Checkbox,
+  Empty,
+  Form,
+  Input,
+  Popconfirm,
+  Select,
+  Space,
+  Table,
+  TimePicker,
+  Typography,
+} from 'antd';
+import type { Dayjs } from 'dayjs';
+import dayjs from 'dayjs';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+// @ts-ignore
+import pkg from '../../package.json';
+import { formatDay, jalaliYearRange, parseJalaliDate, toJalali } from './jalali';
+
+export interface CalendarApi {
+  request(config: Record<string, unknown>): Promise<{ data: any }>;
+}
+
+export interface CalendarRow {
+  id: number;
+  title: string | null;
+  isDefault: boolean;
+  timeZone: string;
+  workingDays: number[];
+  workStart: string;
+  workEnd: string;
+}
+
+export interface HolidayRow {
+  id: number;
+  date: string;
+  title: string | null;
+  calendarId: number | null;
+}
+
+// The days of the Iranian week, from Saturday, by their number in Date.getUTCDay.
+const WEEK: [number, string][] = [
+  [6, 'Saturday'],
+  [0, 'Sunday'],
+  [1, 'Monday'],
+  [2, 'Tuesday'],
+  [3, 'Wednesday'],
+  [4, 'Thursday'],
+  [5, 'Friday'],
+];
+const DEFAULT_WEEK = { timeZone: 'Asia/Tehran', workingDays: [6, 0, 1, 2, 3], workStart: '08:00', workEnd: '16:00' };
+
+const errorMessage = (error: any) =>
+  error?.response?.data?.errors?.map((e: { message: string }) => e.message).join('\n') ||
+  error?.message ||
+  String(error);
+
+// A time of day HH:mm as the value of a TimePicker, without parsing it in a format.
+const timeValue = (text: string) => {
+  const [hours, minutes] = text.split(':').map(Number);
+  return dayjs().startOf('day').hour(hours).minute(minutes);
+};
+
+const timeZones = (): string[] => {
+  const supported = (Intl as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf;
+  return supported ? supported('timeZone') : [];
+};
+
+export const WorkingCalendarPage = ({ api }: { api: CalendarApi }) => {
+  const { t, i18n } = useTranslation([pkg.name, 'client']);
+  const { message } = App.useApp();
+  const [form] = Form.useForm();
+  const [holidayForm] = Form.useForm();
+  const [calendar, setCalendar] = useState<CalendarRow | null>(null);
+  // The holidays are read once the calendar is, as the calendar's own holidays are listed too.
+  const [ready, setReady] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [year, setYear] = useState(() => toJalali(new Date()).year);
+  const [holidays, setHolidays] = useState<HolidayRow[]>([]);
+  const [holidaysLoading, setHolidaysLoading] = useState(true);
+  const [adding, setAdding] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const zones = useMemo(timeZones, []);
+
+  const show = (row: CalendarRow | null) => {
+    setCalendar(row);
+    const week = row || DEFAULT_WEEK;
+    form.setFieldsValue({
+      workingDays: week.workingDays,
+      hours: [timeValue(week.workStart), timeValue(week.workEnd)],
+      timeZone: week.timeZone,
+    });
+  };
+
+  const loadCalendar = useCallback(async () => {
+    try {
+      const { data } = await api.request({ url: 'bpmCalendars:list', params: { sort: ['id'], paginate: false } });
+      const rows: CalendarRow[] = data?.data || [];
+      show(rows.find((row) => row.isDefault) || rows[0] || null);
+      setLoadError('');
+    } catch (error) {
+      setLoadError(errorMessage(error));
+    } finally {
+      setReady(true);
+    }
+  }, [api]);
+
+  const loadHolidays = useCallback(async () => {
+    if (!ready) return;
+    setHolidaysLoading(true);
+    try {
+      const [from, to] = jalaliYearRange(year);
+      const own = calendar ? [{ calendarId: calendar.id }] : [];
+      const { data } = await api.request({
+        url: 'bpmHolidays:list',
+        params: {
+          filter: { $and: [{ date: { $gte: from } }, { date: { $lt: to } }, { $or: [{ calendarId: null }, ...own] }] },
+          sort: ['date'],
+          paginate: false,
+        },
+      });
+      setHolidays(data?.data || []);
+    } catch (error) {
+      setHolidays([]);
+      message.error(errorMessage(error));
+    } finally {
+      setHolidaysLoading(false);
+    }
+  }, [api, year, ready, calendar?.id]);
+
+  useEffect(() => {
+    loadCalendar();
+  }, [loadCalendar]);
+
+  useEffect(() => {
+    loadHolidays();
+  }, [loadHolidays]);
+
+  const save = async () => {
+    let values: { workingDays: number[]; hours: [Dayjs, Dayjs]; timeZone: string };
+    try {
+      values = await form.validateFields();
+    } catch {
+      return; // The form shows what is wrong.
+    }
+    const [start, end] = values.hours;
+    const week = {
+      workingDays: values.workingDays,
+      workStart: start.format('HH:mm'),
+      workEnd: end.format('HH:mm'),
+      timeZone: values.timeZone,
+    };
+    setSaving(true);
+    try {
+      const { data } = calendar
+        ? await api.request({ url: 'bpmCalendars:update', method: 'post', params: { filterByTk: calendar.id }, data: week })
+        : await api.request({
+            url: 'bpmCalendars:create',
+            method: 'post',
+            data: { ...week, title: t('Working calendar'), isDefault: true },
+          });
+      const saved = Array.isArray(data?.data) ? data.data[0] : data?.data;
+      if (saved) show(saved);
+      message.success(t('Saved'));
+    } catch (error) {
+      message.error(errorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const addHoliday = async () => {
+    let values: { date: string; title?: string };
+    try {
+      values = await holidayForm.validateFields();
+    } catch {
+      return; // The form shows what is wrong.
+    }
+    setAdding(true);
+    try {
+      await api.request({
+        url: 'bpmHolidays:create',
+        method: 'post',
+        data: { date: parseJalaliDate(values.date), title: values.title?.trim() || null },
+      });
+      holidayForm.resetFields();
+      message.success(t('Saved'));
+      loadHolidays();
+    } catch (error) {
+      message.error(errorMessage(error));
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const deleteHoliday = async (holiday: HolidayRow) => {
+    setDeletingId(holiday.id);
+    try {
+      await api.request({ url: 'bpmHolidays:destroy', method: 'post', params: { filterByTk: holiday.id } });
+      loadHolidays();
+    } catch (error) {
+      message.error(errorMessage(error));
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const thisYear = toJalali(new Date()).year;
+  const years = [thisYear - 1, thisYear, thisYear + 1, thisYear + 2];
+
+  return (
+    <Space direction="vertical" style={{ width: '100%' }} size="middle">
+      <Alert
+        type="info"
+        showIcon
+        message={t(
+          'Task deadlines are worked out in working days and hours of this calendar. A new holiday applies to new tasks at once, and the deadlines of tasks still waiting follow it in a few seconds.',
+        )}
+      />
+      {loadError && <Alert type="error" showIcon message={loadError} />}
+      <Card title={t('Working week')} bordered={false}>
+        <Form form={form} layout="vertical" style={{ maxWidth: 640 }}>
+          <Form.Item
+            name="workingDays"
+            label={t('Working days')}
+            rules={[{ required: true, message: t('Choose at least one working day') }]}
+          >
+            <Checkbox.Group options={WEEK.map(([day, name]) => ({ value: day, label: t(name) }))} />
+          </Form.Item>
+          <Form.Item
+            name="hours"
+            label={t('Working hours')}
+            rules={[
+              { required: true, message: t('The working hours must be times such as 08:00') },
+              {
+                validator: (_, value?: [Dayjs, Dayjs]) =>
+                  value && value[0] && value[1] && !value[0].isBefore(value[1])
+                    ? Promise.reject(new Error(t('The working day must end after it starts')))
+                    : Promise.resolve(),
+              },
+            ]}
+          >
+            <TimePicker.RangePicker format="HH:mm" minuteStep={15} order={false} />
+          </Form.Item>
+          <Form.Item name="timeZone" label={t('Time zone')} rules={[{ required: true }]}>
+            {zones.length ? (
+              <Select showSearch options={zones.map((zone) => ({ value: zone, label: zone }))} style={{ maxWidth: 320 }} />
+            ) : (
+              <Input dir="ltr" style={{ maxWidth: 320 }} />
+            )}
+          </Form.Item>
+          <Button type="primary" loading={saving} onClick={save}>
+            {t('Save')}
+          </Button>
+        </Form>
+      </Card>
+      <Card
+        title={t('Holidays')}
+        bordered={false}
+        extra={
+          <Select
+            aria-label={t('Year')}
+            value={year}
+            onChange={setYear}
+            options={years.map((value) => ({ value, label: formatYear(value, i18n.language) }))}
+            style={{ minWidth: 100 }}
+          />
+        }
+      >
+        <Form form={holidayForm} layout="inline" style={{ marginBlockEnd: 16, rowGap: 8 }}>
+          <Form.Item
+            name="date"
+            label={t('Date')}
+            rules={[
+              {
+                validator: (_, value?: string) =>
+                  value && parseJalaliDate(value)
+                    ? Promise.resolve()
+                    : Promise.reject(new Error(t('Enter a Jalali date such as 1405/01/01'))),
+              },
+            ]}
+          >
+            <Input dir="ltr" placeholder={`${year}/01/01`} style={{ width: 140 }} />
+          </Form.Item>
+          <Form.Item name="title" label={t('Title')}>
+            <Input style={{ width: 240 }} />
+          </Form.Item>
+          <Button onClick={addHoliday} loading={adding}>
+            {t('Add holiday')}
+          </Button>
+        </Form>
+        <Table<HolidayRow>
+          rowKey="id"
+          size="middle"
+          loading={holidaysLoading}
+          dataSource={holidays}
+          pagination={false}
+          locale={{
+            emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('No holidays are entered for the year')} />,
+          }}
+          columns={[
+            { key: 'date', title: t('Date'), render: (_, holiday) => formatDay(holiday.date, i18n.language) },
+            { key: 'title', title: t('Title'), render: (_, holiday) => holiday.title },
+            {
+              key: 'actions',
+              title: t('Actions'),
+              width: 120,
+              render: (_, holiday) => (
+                <Popconfirm
+                  title={t('Delete this holiday?')}
+                  okText={t('Delete')}
+                  okButtonProps={{ danger: true }}
+                  cancelText={t('Cancel')}
+                  onConfirm={() => deleteHoliday(holiday)}
+                >
+                  <Button danger size="small" loading={deletingId === holiday.id}>
+                    {t('Delete')}
+                  </Button>
+                </Popconfirm>
+              ),
+            },
+          ]}
+        />
+        <Typography.Paragraph type="secondary" style={{ marginBlockStart: 12, marginBlockEnd: 0 }}>
+          {t('The days that are not working days of the week need not be entered as holidays.')}
+        </Typography.Paragraph>
+      </Card>
+    </Space>
+  );
+};
+
+// A Jalali year in the user's digits, as the dates of the page show it.
+function formatYear(year: number, language: string) {
+  return language === 'fa-IR' ? new Intl.NumberFormat('fa-IR', { useGrouping: false }).format(year) : String(year);
+}
+
+export default WorkingCalendarPage;

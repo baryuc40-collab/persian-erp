@@ -21,6 +21,7 @@ const task = (id: string, extra: Partial<UserTask> = {}): UserTask => ({
   assignee: null,
   candidateGroups: ['purchase_manager'],
   created: '2026-10-14T08:00:00.000Z',
+  dueAt: null,
   ...extra,
 });
 
@@ -136,6 +137,25 @@ describe('bpm task inbox', () => {
     expect(res.body.data[1].record).toBeNull();
     expect(res.body.data[2].record).toBeNull();
     expect(asked[0]).toEqual({ candidateGroups: ['purchase_manager'], assignee: manager.id });
+  });
+
+  it('gives a task the deadline of its step in working days when its process has one, else the engine’s (STORY-102)', async () => {
+    tasks = [
+      task('t1', { dueAt: '2026-10-16T08:00:00.000Z' }),
+      task('t2', { taskKey: 'check', dueAt: '2026-10-15T08:00:00.000Z' }),
+      task('t3', { processKey: 'leave_request' }),
+    ];
+    await app.db.getRepository('bpmProcesses').create({
+      values: { builder: 'camunda', key: 'purchase_request', title: 'درخواست خرید', deadlines: { approve: 'P2D' } },
+    });
+    const { agent } = await login(['purchase_manager']);
+    const res = await agent.resource('bpmTasks').list();
+    // Made on Wednesday 14 October 2026 at 11:30 in Tehran: two working days later is Sunday, past Thursday and Friday.
+    expect(res.body.data.map((t) => [t.id, t.dueAt])).toEqual([
+      ['t1', '2026-10-18T08:00:00.000Z'],
+      ['t2', '2026-10-15T08:00:00.000Z'],
+      ['t3', null],
+    ]);
   });
 
   it('shows the task with its form and the fields of its record, but not hidden ones', async () => {
