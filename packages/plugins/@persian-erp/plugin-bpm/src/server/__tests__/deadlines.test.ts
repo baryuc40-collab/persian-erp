@@ -169,7 +169,9 @@ describe('bpm working calendars and deadlines', () => {
     expect((await bpm.deadlines.calendar()).timeZone).toBe('Europe/Berlin');
     expect((await bpm.deadlines.calendar(first.id)).timeZone).toBe('Asia/Tehran');
 
-    // An install in Persian names it in Persian, though no request has loaded the language yet.
+    // An install in Persian names it in Persian, though no request has loaded the language yet. An install loads the
+    // plugin by its package, which is where NocoBase finds its texts; this test adds it as a class, without one.
+    bpm.options.packageName = '@persian-erp/plugin-bpm';
     const settings = await app.db.getRepository('systemSettings').findOne();
     await settings.update({ appLang: 'fa-IR', enabledLanguages: ['fa-IR'] });
     await app.db.getRepository('bpmCalendars').destroy({ filter: { id: { $gt: 0 } } });
