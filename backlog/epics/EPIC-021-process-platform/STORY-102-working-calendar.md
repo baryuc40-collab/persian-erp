@@ -2,7 +2,7 @@
 id: STORY-102
 epic: EPIC-021
 title: تقویم کاری شمسی و مهلت کارها
-status: in-review
+status: done
 model: sonnet
 ---
 
@@ -89,6 +89,6 @@ model: sonnet
 - **تایمرهای مرزی BPMN** همان مدت تقویمی مدل‌اند، چون موتور آن‌ها را می‌شمارد.
 
 ## تعریف انجام‌شده
-- [x] کد و آزمون در یک PR
+- [x] کد و آزمون در یک PR ([#134](https://github.com/baryuc40-collab/persian-erp/pull/134))
 - [x] PR به این استوری لینک دارد
-- [ ] بازبینی شد و ادغام شد
+- [x] بازبینی شد و ادغام شد
