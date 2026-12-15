@@ -292,6 +292,9 @@ export class PluginBpmServer extends Plugin {
   async translate(message: string, values: Record<string, unknown> = {}) {
     const settings = await this.db.getRepository('systemSettings')?.findOne();
     const lng = (settings?.get('appLang') as string) || (settings?.get('enabledLanguages') as string[])?.[0] || 'en-US';
+    // NocoBase loads the texts of a language on the first request in it. Work that no request started, such as what the
+    // plugin makes on start or the alerts of the monitor, loads them here, or the install's first messages are English.
+    await this.app.localeManager.loadResourcesByLang(lng);
     return this.app.i18n.t(message, { ns: NAMESPACE, lng, ...values, interpolation: { escapeValue: false } });
   }
 

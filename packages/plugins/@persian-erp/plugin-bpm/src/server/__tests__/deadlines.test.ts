@@ -168,6 +168,13 @@ describe('bpm working calendars and deadlines', () => {
     // A change of the calendars is read at once, not after the cache's minute.
     expect((await bpm.deadlines.calendar()).timeZone).toBe('Europe/Berlin');
     expect((await bpm.deadlines.calendar(first.id)).timeZone).toBe('Asia/Tehran');
+
+    // An install in Persian names it in Persian, though no request has loaded the language yet.
+    const settings = await app.db.getRepository('systemSettings').findOne();
+    await settings.update({ appLang: 'fa-IR', enabledLanguages: ['fa-IR'] });
+    await app.db.getRepository('bpmCalendars').destroy({ filter: { id: { $gt: 0 } } });
+    await bpm.deadlines.ensureDefault();
+    expect((await rows('bpmCalendars')).map((row) => [row.title, row.isDefault])).toEqual([['تقویم کاری', true]]);
   });
 
   it('checks the working week of a calendar and the dates of the holidays', async () => {
