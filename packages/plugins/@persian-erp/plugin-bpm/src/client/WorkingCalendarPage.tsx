@@ -8,6 +8,7 @@ import {
   Button,
   Card,
   Checkbox,
+  DatePicker,
   Empty,
   Form,
   Input,
@@ -24,7 +25,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 // @ts-ignore
 import pkg from '../../package.json';
-import { formatDay, jalaliYearRange, parseJalaliDate, toJalali } from './jalali';
+import { formatDay, jalaliYearRange, toJalali } from './jalali';
 
 export interface CalendarApi {
   request(config: Record<string, unknown>): Promise<{ data: any }>;
@@ -70,6 +71,9 @@ const timeValue = (text: string) => {
   return dayjs().startOf('day').hour(hours).minute(minutes);
 };
 
+// The Jalali year of the user's own date today.
+const thisJalaliYear = () => toJalali(dayjs().format('YYYY-MM-DD')).year;
+
 const timeZones = (): string[] => {
   const supported = (Intl as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf;
   return supported ? supported('timeZone') : [];
@@ -85,7 +89,7 @@ export const WorkingCalendarPage = ({ api }: { api: CalendarApi }) => {
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [year, setYear] = useState(() => toJalali(new Date()).year);
+  const [year, setYear] = useState(thisJalaliYear);
   const [holidays, setHolidays] = useState<HolidayRow[]>([]);
   const [holidaysLoading, setHolidaysLoading] = useState(true);
   const [adding, setAdding] = useState(false);
@@ -180,22 +184,27 @@ export const WorkingCalendarPage = ({ api }: { api: CalendarApi }) => {
   };
 
   const addHoliday = async () => {
-    let values: { date: string; title?: string };
+    let values: { date: Dayjs; title?: string };
     try {
       values = await holidayForm.validateFields();
     } catch {
       return; // The form shows what is wrong.
     }
+    // The picker is Jalali where plugin-fa makes it so, and gives Gregorian dates either way.
+    const date = values.date.format('YYYY-MM-DD');
     setAdding(true);
     try {
       await api.request({
         url: 'bpmHolidays:create',
         method: 'post',
-        data: { date: parseJalaliDate(values.date), title: values.title?.trim() || null },
+        data: { date, title: values.title?.trim() || null },
       });
       holidayForm.resetFields();
       message.success(t('Saved'));
-      loadHolidays();
+      // The list shows the year of the new holiday.
+      const added = toJalali(date).year;
+      if (added === year) loadHolidays();
+      else setYear(added);
     } catch (error) {
       message.error(errorMessage(error));
     } finally {
@@ -215,8 +224,8 @@ export const WorkingCalendarPage = ({ api }: { api: CalendarApi }) => {
     }
   };
 
-  const thisYear = toJalali(new Date()).year;
-  const years = [thisYear - 1, thisYear, thisYear + 1, thisYear + 2];
+  const thisYear = thisJalaliYear();
+  const years = [...new Set([thisYear - 1, thisYear, thisYear + 1, thisYear + 2, year])].sort((a, b) => a - b);
 
   return (
     <Space direction="vertical" style={{ width: '100%' }} size="middle">
@@ -228,7 +237,7 @@ export const WorkingCalendarPage = ({ api }: { api: CalendarApi }) => {
         )}
       />
       {loadError && <Alert type="error" showIcon message={loadError} />}
-      <Card title={t('Working week')} bordered={false}>
+      <Card title={t('Working week')} variant="borderless">
         <Form form={form} layout="vertical" style={{ maxWidth: 640 }}>
           <Form.Item
             name="workingDays"
@@ -266,7 +275,7 @@ export const WorkingCalendarPage = ({ api }: { api: CalendarApi }) => {
       </Card>
       <Card
         title={t('Holidays')}
-        bordered={false}
+        variant="borderless"
         extra={
           <Select
             aria-label={t('Year')}
@@ -278,19 +287,8 @@ export const WorkingCalendarPage = ({ api }: { api: CalendarApi }) => {
         }
       >
         <Form form={holidayForm} layout="inline" style={{ marginBlockEnd: 16, rowGap: 8 }}>
-          <Form.Item
-            name="date"
-            label={t('Date')}
-            rules={[
-              {
-                validator: (_, value?: string) =>
-                  value && parseJalaliDate(value)
-                    ? Promise.resolve()
-                    : Promise.reject(new Error(t('Enter a Jalali date such as 1405/01/01'))),
-              },
-            ]}
-          >
-            <Input dir="ltr" placeholder={`${year}/01/01`} style={{ width: 140 }} />
+          <Form.Item name="date" label={t('Date')} rules={[{ required: true, message: t('Enter the date of the holiday') }]}>
+            <DatePicker defaultPickerValue={dayjs(jalaliYearRange(year)[0])} />
           </Form.Item>
           <Form.Item name="title" label={t('Title')}>
             <Input style={{ width: 240 }} />
@@ -340,7 +338,7 @@ export const WorkingCalendarPage = ({ api }: { api: CalendarApi }) => {
 };
 
 // A Jalali year in the user's digits, as the dates of the page show it.
-function formatYear(year: number, language: string) {
+function formatYear(year: number, language?: string) {
   return language === 'fa-IR' ? new Intl.NumberFormat('fa-IR', { useGrouping: false }).format(year) : String(year);
 }
 

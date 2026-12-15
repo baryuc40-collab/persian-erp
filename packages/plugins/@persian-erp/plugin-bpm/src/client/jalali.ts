@@ -1,9 +1,8 @@
-// Jalali dates for the pages of this plugin, with the Persian calendar of Intl: no library, and the same calendar the
-// pages show dates in. The database keeps Gregorian dates (YYYY-MM-DD); the pages show and take Jalali ones.
+// Jalali years and dates for the pages of this plugin, with the Persian calendar of Intl: no library, and the same
+// calendar the pages show dates in. The database keeps Gregorian dates (YYYY-MM-DD); date pickers are Jalali through
+// plugin-fa.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
-const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 
 const persian = new Intl.DateTimeFormat('en-US-u-ca-persian', {
   timeZone: 'UTC',
@@ -35,26 +34,13 @@ export function fromJalali(year: number, month: number, day: number): string | n
   return null;
 }
 
-/**
- * A Jalali date typed as 1405/01/01, also with - or . and Persian digits, as a Gregorian date; null otherwise, also for
- * a year outside 1300 to 1599, such as a Gregorian date typed by mistake.
- */
-export function parseJalaliDate(text: string): string | null {
-  const latin = text.trim().replace(/[۰-۹٠-٩]/g, (digit) => {
-    const persianDigit = PERSIAN_DIGITS.indexOf(digit);
-    return String(persianDigit >= 0 ? persianDigit : ARABIC_DIGITS.indexOf(digit));
-  });
-  const match = /^(1[3-5]\d{2})[/.-](\d{1,2})[/.-](\d{1,2})$/.exec(latin);
-  return match ? fromJalali(Number(match[1]), Number(match[2]), Number(match[3])) : null;
-}
-
 /** The Gregorian dates of the first day of a Jalali year and of the year after it. */
 export function jalaliYearRange(year: number): [string, string] {
   return [fromJalali(year, 1, 1) as string, fromJalali(year + 1, 1, 1) as string];
 }
 
 /** A date YYYY-MM-DD with its weekday in the user's language; in Persian, on the Jalali calendar. */
-export function formatDay(date: string, language: string) {
+export function formatDay(date: string, language?: string) {
   const locale = language === 'fa-IR' ? 'fa-IR-u-ca-persian' : language;
   return new Intl.DateTimeFormat(locale, {
     timeZone: 'UTC',
