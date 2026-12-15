@@ -43,6 +43,8 @@ export interface TaskRow {
   processName: string | null;
   businessKey: string | null;
   created: string;
+  /** When it is due, on the working calendar of its process (STORY-102); null when it has no deadline. */
+  dueAt: string | null;
   record: TaskRecord | null;
 }
 
@@ -221,6 +223,9 @@ export function TaskDrawer({
           <Descriptions column={1} size="small" bordered>
             <Descriptions.Item label={t('Process')}>{task.processName || task.processKey}</Descriptions.Item>
             <Descriptions.Item label={t('Created at')}>{formatDate(task.created, i18n.language)}</Descriptions.Item>
+            {task.dueAt && (
+              <Descriptions.Item label={t('Deadline')}>{formatDate(task.dueAt, i18n.language)}</Descriptions.Item>
+            )}
           </Descriptions>
           {task.record && (
             <Descriptions
@@ -325,6 +330,11 @@ export function TaskInbox({ api }: { api: TaskApi }) {
                 : '',
           },
           { key: 'created', title: t('Created at'), render: (_, task) => formatDate(task.created, i18n.language) },
+          {
+            key: 'dueAt',
+            title: t('Deadline'),
+            render: (_, task) => (task.dueAt ? formatDate(task.dueAt, i18n.language) : ''),
+          },
         ]}
       />
       <TaskDrawer api={api} taskId={open} onClose={close} />

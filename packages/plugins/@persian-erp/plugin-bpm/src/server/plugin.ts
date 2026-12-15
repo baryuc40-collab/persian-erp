@@ -3,12 +3,16 @@ import { Plugin } from '@nocobase/server';
 import { randomUUID, timingSafeEqual } from 'crypto';
 import bpmAlertRulesCollection from './bpm-alert-rules-collection';
 import bpmAlertsCollection from './bpm-alerts-collection';
+import bpmCalendarsCollection from './bpm-calendars-collection';
 import bpmEventsCollection from './bpm-events-collection';
+import bpmHolidaysCollection from './bpm-holidays-collection';
 import bpmInstancesCollection from './bpm-instances-collection';
 import bpmOutboxCollection from './bpm-outbox-collection';
 import bpmProcessesCollection from './bpm-processes-collection';
 import bpmSettingsCollection from './bpm-settings-collection';
+import { DEFAULT_WEEK, isDateOnly, parseDuration, parseTimeOfDay, timeZoneName } from './calendar';
 import { Camunda8Engine } from './camunda8';
+import { BpmDeadlines, CALENDARS_COLLECTION, HOLIDAYS_COLLECTION } from './deadlines';
 import { BpmEngine, BpmEngineError, EngineKind, ENGINES } from './engine';
 import { BpmEvents, EventFields, EVENTS_COLLECTION, TrackOptions } from './events';
 import { EngineSettings } from './http';
@@ -99,10 +103,15 @@ export class PluginBpmServer extends Plugin {
   /** The monitoring, the alerts and the metrics (STORY-099); off with BPM_MONITOR=off. */
   monitor = new BpmMonitor(this, { interval: Number(process.env.BPM_MONITOR_INTERVAL) || undefined });
 
+  /** The deadlines of tasks on the working calendars and holidays, bpmCalendars and bpmHolidays (STORY-102). */
+  deadlines = new BpmDeadlines(this);
+
   async beforeLoad() {
     this.db.collection(bpmSettingsCollection);
     this.db.collection(bpmEventsCollection);
     this.db.collection(bpmOutboxCollection);
+    this.db.collection(bpmCalendarsCollection);
+    this.db.collection(bpmHolidaysCollection);
     this.db.collection(bpmProcessesCollection);
     this.db.collection(bpmInstancesCollection);
     this.db.collection(bpmAlertRulesCollection);
@@ -112,6 +121,8 @@ export class PluginBpmServer extends Plugin {
       actions: [
         `${BPM_RESOURCE}:*`,
         `${PROCESSES_COLLECTION}:*`,
+        `${CALENDARS_COLLECTION}:*`,
+        `${HOLIDAYS_COLLECTION}:*`,
         ...Object.entries(API_ACTIONS).flatMap(([name, actions]) => actions.map((action) => `${name}:${action}`)),
       ],
     });
@@ -173,6 +184,19 @@ export class PluginBpmServer extends Plugin {
         });
       }
     });
+    // The default working calendar on the first start, and its changes followed by the deadlines (STORY-102).
+    this.deadlines.listen();
+    this.app.on('afterStart', async () => {
+      try {
+        await this.deadlines.ensureDefault();
+      } catch (error) {
+        this.app.logger.warn(`bpm: the default working calendar could not be made: ${(error as Error).message}`, {
+          module: 'bpm',
+        });
+      }
+    });
+    this.app.on('beforeStop', () => this.deadlines.stop());
+    this.app.on('beforeDestroy', () => this.deadlines.stop());
     if (process.env.BPM_WORKER !== 'off' && process.env.BPM_MONITOR !== 'off') {
       this.app.on('afterStart', () => this.monitor.start());
       this.app.on('beforeStop', () => this.monitor.stop());
@@ -191,6 +215,12 @@ export class PluginBpmServer extends Plugin {
         }
         if (resourceName === PROCESSES_COLLECTION && ['create', 'update'].includes(actionName)) {
           await this.checkProcess(ctx);
+        }
+        if (resourceName === CALENDARS_COLLECTION && ['create', 'update'].includes(actionName)) {
+          await this.checkCalendar(ctx);
+        }
+        if (resourceName === HOLIDAYS_COLLECTION && ['create', 'update'].includes(actionName)) {
+          await this.checkHoliday(ctx);
         }
         if (resourceName === ALERT_RULES_COLLECTION && actionName === 'update') this.checkAlertRule(ctx);
         await next();
@@ -262,6 +292,9 @@ export class PluginBpmServer extends Plugin {
   async translate(message: string, values: Record<string, unknown> = {}) {
     const settings = await this.db.getRepository('systemSettings')?.findOne();
     const lng = (settings?.get('appLang') as string) || (settings?.get('enabledLanguages') as string[])?.[0] || 'en-US';
+    // NocoBase loads the texts of a language on the first request in it. Work that no request started, such as what the
+    // plugin makes on start or the alerts of the monitor, loads them here, or the install's first messages are English.
+    await this.app.localeManager.loadResourcesByLang(lng);
     return this.app.i18n.t(message, { ns: NAMESPACE, lng, ...values, interpolation: { escapeValue: false } });
   }
 
@@ -338,6 +371,84 @@ export class PluginBpmServer extends Plugin {
       ctx.throw(400, this.tr(ctx, 'This process is in the list already'));
     }
     values.key = key;
+    if (values.deadlines !== undefined && values.deadlines !== null) values.deadlines = this.checkDeadlines(ctx, values);
+    ctx.action.params.values = values;
+  }
+
+  /**
+   * The deadlines of a process's steps: the ID of each step with a duration of working days and hours (STORY-102),
+   * kept as P2D or PT4H; a step with an empty duration has none.
+   */
+  private checkDeadlines(ctx: Context, values: Record<string, unknown>) {
+    const deadlines = values.deadlines;
+    if (typeof deadlines !== 'object' || Array.isArray(deadlines)) {
+      ctx.throw(400, this.tr(ctx, 'The deadlines must be the steps with their durations'));
+    }
+    const checked: Record<string, string> = {};
+    for (const [step, duration] of Object.entries(deadlines as Record<string, unknown>)) {
+      if (duration === null || duration === undefined || duration === '') continue;
+      if (!step.trim() || !parseDuration(duration)) {
+        ctx.throw(400, this.tr(ctx, 'The deadline of {{step}} is not a duration such as P2D or PT4H', { step }));
+      }
+      checked[step.trim()] = String(duration).trim().toUpperCase();
+    }
+    return checked;
+  }
+
+  /**
+   * A working calendar has a time zone, at least one working day (0 for Sunday to 6 for Saturday) and a working day
+   * that ends after it starts, at times HH:mm; an update keeps what it leaves out.
+   */
+  private async checkCalendar(ctx: Context) {
+    const values = { ...(ctx.action.params.values || {}) } as Record<string, unknown>;
+    const current =
+      ctx.action.actionName === 'update' && ctx.action.params.filterByTk
+        ? await this.db.getRepository(CALENDARS_COLLECTION).findOne({ filterByTk: ctx.action.params.filterByTk })
+        : null;
+    if (values.timeZone !== undefined) {
+      const zone = timeZoneName(values.timeZone);
+      if (!zone) ctx.throw(400, this.tr(ctx, 'There is no time zone {{zone}}', { zone: String(values.timeZone) }));
+      values.timeZone = zone;
+    }
+    if (values.workingDays !== undefined) {
+      const days = Array.isArray(values.workingDays) ? values.workingDays.map(Number) : [];
+      if (!days.length || days.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) {
+        ctx.throw(400, this.tr(ctx, 'Choose at least one working day'));
+      }
+      values.workingDays = [...new Set(days)].sort((a, b) => a - b);
+    }
+    const minutes: Record<string, number> = {};
+    for (const name of ['workStart', 'workEnd'] as const) {
+      const given = values[name] !== undefined;
+      const time = parseTimeOfDay(given ? values[name] : current?.get(name) ?? DEFAULT_WEEK[name]);
+      if (time === null) ctx.throw(400, this.tr(ctx, 'The working hours must be times such as 08:00'));
+      minutes[name] = time;
+      if (given) values[name] = [Math.floor(time / 60), time % 60].map((n) => String(n).padStart(2, '0')).join(':');
+    }
+    if (minutes.workStart >= minutes.workEnd) ctx.throw(400, this.tr(ctx, 'The working day must end after it starts'));
+    if (typeof values.title === 'string') values.title = values.title.trim();
+    ctx.action.params.values = values;
+  }
+
+  /** A holiday is a date YYYY-MM-DD of the Gregorian calendar, once for each calendar (STORY-102). */
+  private async checkHoliday(ctx: Context) {
+    const values = { ...(ctx.action.params.values || {}) } as Record<string, unknown>;
+    const repository = this.db.getRepository(HOLIDAYS_COLLECTION);
+    const current =
+      ctx.action.actionName === 'update' && ctx.action.params.filterByTk
+        ? await repository.findOne({ filterByTk: ctx.action.params.filterByTk })
+        : null;
+    if (values.date !== undefined || !current) {
+      const date = typeof values.date === 'string' ? values.date.trim() : '';
+      if (!isDateOnly(date)) ctx.throw(400, this.tr(ctx, 'Enter the date of the holiday'));
+      values.date = date;
+    }
+    if (typeof values.title === 'string') values.title = values.title.trim();
+    const calendarId = values.calendarId !== undefined ? values.calendarId ?? null : current?.get('calendarId') ?? null;
+    const twin = await repository.findOne({ filter: { date: values.date ?? current?.get('date'), calendarId } });
+    if (twin && String(twin.get('id')) !== String(current?.get('id'))) {
+      ctx.throw(400, this.tr(ctx, 'This day is a holiday already'));
+    }
     ctx.action.params.values = values;
   }
 

@@ -30,6 +30,8 @@ export interface UserTask {
   assignee: string | null;
   candidateGroups: string[];
   created: string;
+  /** When it is due, an ISO date in UTC; null when it has no due date. */
+  dueAt: string | null;
 }
 
 /** A field of a user task's form, as the model declares it (operaton:formField, or a linked Camunda form). */
@@ -66,12 +68,14 @@ export interface InstanceState {
   endedAt: string | null;
   /** Where it waits now, such as a user task, a service task or a message event. */
   steps: { id: string; name: string | null }[];
-  /** Its open user tasks. */
+  /** Its open user tasks: `taskKey` is the ID of the task in the model, `created` and `dueAt` ISO dates in UTC. */
   tasks: {
     id: string;
     name: string | null;
+    taskKey: string;
     assignee: string | null;
     candidateGroups: string[];
+    created: string | null;
     dueAt: string | null;
   }[];
 }
@@ -128,6 +132,8 @@ export interface BpmEngine {
   /** The form fields of the task in its model; none when the model declares no form. */
   getTaskForm(task: UserTask): Promise<FormField[]>;
   completeUserTask(taskId: string, variables?: Variables): Promise<void>;
+  /** Sets the due date of an open user task, an ISO date, or clears it with null; a task no longer open is left alone. */
+  setTaskDueDate(taskId: string, dueAt: string | null): Promise<void>;
   fetchServiceTasks(workerId: string, topics: { name: string; lockMs: number }[], max: number): Promise<ServiceTask[]>;
   completeServiceTask(workerId: string, taskId: string, variables?: Variables): Promise<void>;
   failServiceTask(

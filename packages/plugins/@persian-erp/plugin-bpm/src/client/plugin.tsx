@@ -5,6 +5,7 @@ import pkg from '../../package.json';
 import { BpmTaskInboxBlockModel } from '../client-v2/TaskInboxBlockModel';
 import { BPM_SETTINGS_KEY, BpmSettings } from './BpmSettings';
 import { MonitorPage } from './MonitorPage';
+import { WorkingCalendarPage } from './WorkingCalendarPage';
 
 const START_INSTRUCTION = 'bpm-start';
 const MESSAGE_INSTRUCTION = 'bpm-message';
@@ -28,6 +29,12 @@ export class PluginBpmClient extends Plugin {
     this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.monitor`, {
       title: `{{t("Monitoring and alerts", { ns: "${pkg.name}" })}}`,
       Component: () => <MonitorPage api={this.app.apiClient} />,
+      aclSnippet: 'pm.bpm',
+    });
+    // The working calendar and holidays of task deadlines (STORY-102), the third tab.
+    this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.calendar`, {
+      title: `{{t("Working calendar", { ns: "${pkg.name}" })}}`,
+      Component: () => <WorkingCalendarPage api={this.app.apiClient} />,
       aclSnippet: 'pm.bpm',
     });
 

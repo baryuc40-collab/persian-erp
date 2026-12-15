@@ -277,6 +277,7 @@ export class Camunda8Engine implements BpmEngine {
       assignee: row.assignee ?? null,
       candidateGroups: row.candidateGroups || [],
       created: row.creationDate,
+      dueAt: row.dueDate ?? null,
     };
   }
 
@@ -324,6 +325,16 @@ export class Camunda8Engine implements BpmEngine {
     // The adapter lives as long as the connection settings, so the tasks whose time is up go now, not on a next look.
     for (const [id, until] of this.completed) if (until < now) this.completed.delete(id);
     this.completed.set(taskId, now + COMPLETED_HIDE_MS);
+  }
+
+  // Tested on 8.10.7: an empty date clears it, and a task that is done or gone is not found.
+  async setTaskDueDate(taskId: string, dueAt: string | null) {
+    try {
+      await this.call('PATCH', `/user-tasks/${encodeURIComponent(taskId)}`, { changeset: { dueDate: dueAt ?? '' } });
+    } catch (error) {
+      if (error instanceof BpmEngineError && error.status === 404) return;
+      throw error;
+    }
   }
 
   async fetchServiceTasks(workerId: string, topics: { name: string; lockMs: number }[], max: number) {
@@ -390,8 +401,10 @@ export class Camunda8Engine implements BpmEngine {
         .map((task) => ({
           id: String(task.userTaskKey),
           name: task.name ?? null,
+          taskKey: task.elementId,
           assignee: task.assignee ?? null,
           candidateGroups: task.candidateGroups || [],
+          created: task.creationDate ?? null,
           dueAt: task.dueDate ?? null,
         })),
     };

@@ -12,6 +12,7 @@ const row: TaskRow = {
   processName: 'درخواست خرید',
   businessKey: 'purchase_requests:1',
   created: '2026-10-14T08:00:00.000Z',
+  dueAt: '2027-01-05T08:00:00.000Z',
   record: { collection: 'purchase_requests', collectionTitle: 'درخواست‌ها', id: 1, title: 'لپ‌تاپ' },
 };
 
@@ -52,10 +53,14 @@ describe('task inbox', () => {
     );
     const cells = (await screen.findByText('درخواست خرید')).closest('tr') as HTMLElement;
     expect(within(cells).getByText('درخواست‌ها: لپ‌تاپ')).toBeTruthy();
+    // The deadline on the working calendar (STORY-102).
+    expect(screen.getByRole('columnheader', { name: 'Deadline' })).toBeTruthy();
+    expect(within(cells).getByText(/2027/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'تأیید مدیر' }));
     expect(await screen.findByText('یادداشت')).toBeTruthy();
     expect(api.request).toHaveBeenCalledWith({ url: 'bpmTasks:get', params: { filterByTk: 't1' } });
+    expect(within(document.querySelector('.ant-drawer') as HTMLElement).getByText('Deadline')).toBeTruthy();
     // The record's fields, with a translated title template.
     expect(screen.getByText('عنوان')).toBeTruthy();
     expect(screen.getAllByText('Created at').length).toBeGreaterThan(0);
