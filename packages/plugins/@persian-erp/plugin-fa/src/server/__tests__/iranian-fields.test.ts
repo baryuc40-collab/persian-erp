@@ -39,7 +39,7 @@ describe('Iranian fields on save', () => {
     expect(res.body.errors[0].message).toBe('کد ملی is not a valid national ID');
     res = await create({ nid: '1111111111' }, 'fa-IR');
     expect(res.status).toBe(400);
-    expect(res.body.errors[0].message).toBe('«کد ملی» معتبر نیست؛ کد ملی ۱۰ رقم با رقم کنترل درست است.');
+    expect(res.body.errors[0].message).toBe('«کد ملی» معتبر نیست؛ کد ملی 10 رقم با رقم کنترل درست است.');
     res = await create({ company: '10380284791' });
     expect(res.status).toBe(400);
     expect(await app.db.getRepository('people').count()).toBe(0);
