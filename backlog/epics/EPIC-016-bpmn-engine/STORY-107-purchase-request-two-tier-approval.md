@@ -2,7 +2,7 @@
 id: STORY-107
 epic: EPIC-016
 title: فرایند «درخواست خرید» حرفه‌ای‌تر؛ تأیید دومرحله‌ای، لغو، داده‌ی نمونه و راهنما
-status: in-review
+status: done
 model: sonnet
 ---
 
@@ -48,4 +48,4 @@ model: sonnet
 ## تعریف انجام‌شده
 - [x] کد، مدل (هر دو موتور)، فرم، آزمون، داده‌ی نمونه و راهنما آماده و commit شده (شاخه‌ی `story/107-two-tier-approval`)
 - [x] PR باز شده و به این استوری لینک دارد: [#123](https://github.com/baryuc40-collab/persian-erp/pull/123)
-- [ ] بازبینی شد و ادغام شد
+- [x] بازبینی شد و ادغام شد
