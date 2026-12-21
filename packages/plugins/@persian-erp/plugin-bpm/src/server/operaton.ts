@@ -439,6 +439,10 @@ export class OperatonEngine implements BpmEngine {
     return null;
   }
 
+  async extendServiceTaskLock(workerId: string, taskId: string, lockMs: number) {
+    await this.call('POST', `/external-task/${encodeURIComponent(taskId)}/extendLock`, { workerId, newDuration: lockMs });
+  }
+
   async completeServiceTask(workerId: string, taskId: string, variables?: Variables) {
     await this.call('POST', `/external-task/${encodeURIComponent(taskId)}/complete`, {
       workerId,
