@@ -227,12 +227,7 @@ export class OperatonEngine implements BpmEngine {
     return parseFormFields(await this.model(task.processDefinitionId), task.taskKey);
   }
 
-  private async userTask(row: Row): Promise<UserTask> {
-    const links = await this.call<Row[]>('GET', `/task/${row.id}/identity-links?type=candidate`);
-    const instance = row.processInstanceId
-      ? await this.call<Row>('GET', `/process-instance/${row.processInstanceId}`).catch(() => null)
-      : null;
-    const definitionRow = await this.definition(row.processDefinitionId);
+  private userTask(row: Row, definitionRow: Row, businessKey: string | null, candidateGroups: string[]): UserTask {
     return {
       id: row.id,
       name: row.name ?? null,
@@ -241,14 +236,75 @@ export class OperatonEngine implements BpmEngine {
       processName: definitionRow.name ?? null,
       processDefinitionId: row.processDefinitionId,
       processInstanceId: row.processInstanceId,
-      businessKey: instance?.businessKey ?? null,
+      businessKey,
       assignee: row.assignee ?? null,
-      candidateGroups: links.filter((l) => l.groupId).map((l) => l.groupId),
+      candidateGroups,
       created: row.created,
       dueAt: fromOperatonDate(row.due),
     };
   }
 
+  /** The candidate groups of one task, from its identity links. */
+  private async candidateGroupsOf(taskId: string) {
+    const links = await this.call<Row[]>('GET', `/task/${encodeURIComponent(taskId)}/identity-links?type=candidate`);
+    return links.filter((l) => l.groupId).map((l) => l.groupId as string);
+  }
+
+  /**
+   * The user tasks of a list in a fixed number of requests, not a few for each task: the business keys of their
+   * instances in one query, the process definitions from the cache, and the candidate groups by one query for each
+   * group asked for (Operaton's task list does not carry them). Without groups asked for, each task's links are read.
+   */
+  private async userTasks(rows: Row[], groups: string[] = []): Promise<UserTask[]> {
+    if (!rows.length) return [];
+    const ids = rows.map((row) => row.id as string);
+    const instanceIds = [...new Set(rows.map((row) => row.processInstanceId).filter(Boolean))];
+    const definitionIds = [...new Set(rows.map((row) => row.processDefinitionId as string))];
+    const [instances, definitions, candidates] = await Promise.all([
+      instanceIds.length
+        ? this.call<Row[]>('POST', '/process-instance', { processInstanceIds: instanceIds })
+        : Promise.resolve([]),
+      Promise.all(definitionIds.map(async (id) => [id, await this.definition(id)] as const)),
+      groups.length ? this.tasksOfGroups(ids, groups) : null,
+    ]);
+    const businessKeys = new Map(instances.map((row) => [row.id as string, (row.businessKey as string) ?? null]));
+    const definitionOf = new Map(definitions);
+    return Promise.all(
+      rows.map(async (row) =>
+        this.userTask(
+          row,
+          definitionOf.get(row.processDefinitionId),
+          businessKeys.get(row.processInstanceId) ?? null,
+          candidates ? candidates.get(row.id) || [] : await this.candidateGroupsOf(row.id),
+        ),
+      ),
+    );
+  }
+
+  /** Which of these groups are candidates of each of these tasks: one task query for each group. */
+  private async tasksOfGroups(taskIds: string[], groups: string[]) {
+    const byTask = new Map<string, string[]>();
+    const found = await Promise.all(
+      [...new Set(groups)].map(async (group) => {
+        // A task with an assignee keeps its candidate groups; the query leaves it out unless asked to include it.
+        const rows = await this.call<Row[]>('POST', '/task', {
+          taskIdIn: taskIds,
+          candidateGroup: group,
+          includeAssignedTasks: true,
+        });
+        return [group, rows] as const;
+      }),
+    );
+    for (const [group, rows] of found) {
+      for (const row of rows) byTask.set(row.id, [...(byTask.get(row.id) || []), group]);
+    }
+    return byTask;
+  }
+
+  /**
+   * The open tasks of a business key, or of candidate groups or an assignee. When the filter names candidate groups, a
+   * task's `candidateGroups` are those of them it has, which is what the inbox checks.
+   */
   async listUserTasks(filter: { candidateGroups?: string[]; assignee?: string; businessKey?: string }) {
     const query: Row = { sorting: [{ sortBy: 'created', sortOrder: 'desc' }] };
     if (filter.businessKey) query.processInstanceBusinessKey = filter.businessKey;
@@ -257,12 +313,13 @@ export class OperatonEngine implements BpmEngine {
     if (filter.assignee) or.assignee = filter.assignee;
     if (Object.keys(or).length) query.orQueries = [or];
     const rows = await this.call<Row[]>('POST', '/task', query);
-    return Promise.all(rows.map((row) => this.userTask(row)));
+    return this.userTasks(rows, filter.candidateGroups);
   }
 
   async getUserTask(taskId: string) {
     try {
-      return await this.userTask(await this.call<Row>('GET', `/task/${encodeURIComponent(taskId)}`));
+      const [task] = await this.userTasks([await this.call<Row>('GET', `/task/${encodeURIComponent(taskId)}`)]);
+      return task;
     } catch (error) {
       if (error instanceof BpmEngineError && error.status === 404) return null;
       throw error;
