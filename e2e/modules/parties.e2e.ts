@@ -85,7 +85,7 @@ test('the expert sees only this menu, adds a person and cannot delete', async ({
   // An invalid national ID is refused with plugin-fa's Persian message (EPIC-013).
   await input('کد ملی').fill('1234567890');
   await form.getByRole('button', { name: 'ثبت' }).click();
-  await expect(page.getByText('«کد ملی» معتبر نیست؛ کد ملی ۱۰ رقم با رقم کنترل درست است.').first()).toBeVisible();
+  await expect(page.getByText('«کد ملی» معتبر نیست؛ کد ملی 10 رقم با رقم کنترل درست است.').first()).toBeVisible();
 
   await input('کد ملی').fill('0013542419');
   const created = page.waitForResponse((res) => res.url().includes('parties_people:create'));
