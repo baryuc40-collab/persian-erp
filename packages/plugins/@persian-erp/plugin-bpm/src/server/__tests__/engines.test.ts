@@ -189,6 +189,10 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
       assignee: null,
     });
     expect(await engine.listUserTasks({ candidateGroups: ['clerk'], businessKey: key(1) })).toEqual([]);
+    // Asked for with groups it does not have as well, it still shows the group it has.
+    expect(
+      await engine.listUserTasks({ candidateGroups: ['clerk', 'purchase_manager'], businessKey: key(1) }),
+    ).toEqual([task]);
     expect(await engine.getUserTask(task.id)).toEqual(task);
     expect(await engine.getTaskForm(task)).toEqual([
       {
