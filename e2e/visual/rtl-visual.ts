@@ -5,25 +5,15 @@ import { PAGE_TITLE, seedLoopWorkflow, seedPage, seedWorkflow } from './seed';
 
 // Visual regression tests for the key screens from docs/research/rtl-audit.md, in Persian (RTL) and English (LTR).
 // Reference images live in e2e/__screenshots__ and are generated in CI (see docs/dev/getting-started.md).
+// Each locale has its own spec file (rtl-visual-fa.e2e.ts, rtl-visual-en.e2e.ts), so CI can run them in separate
+// shards: Playwright shards by file, and one file of 26 serial tests would hold a whole shard.
 
-const LOCALES = ['fa-IR', 'en-US'] as const;
-type Locale = (typeof LOCALES)[number];
+export type Locale = 'fa-IR' | 'en-US';
 const text = (locale: Locale, fa: string, en: string) => (locale === 'fa-IR' ? fa : en);
 
 let workflowId: number;
 let loopWorkflowId: number;
 let pageUid: string;
-
-test.describe.configure({ mode: 'serial' });
-
-test.beforeAll(async ({ playwright, baseURL }) => {
-  const api = await apiAs(playwright, baseURL!);
-  await enablePersian(api);
-  workflowId = await seedWorkflow(api);
-  loopWorkflowId = await seedLoopWorkflow(api);
-  pageUid = await seedPage(api);
-  await api.request.dispose();
-});
 
 async function settle(page: Page) {
   await page.waitForLoadState('networkidle');
@@ -136,7 +126,18 @@ const cases: Case[] = [
   { name: 'mobile', path: () => '/m' },
 ];
 
-for (const locale of LOCALES) {
+export function visualTests(locale: Locale) {
+  test.describe.configure({ mode: 'serial' });
+
+  test.beforeAll(async ({ playwright, baseURL }) => {
+    const api = await apiAs(playwright, baseURL!);
+    await enablePersian(api);
+    workflowId = await seedWorkflow(api);
+    loopWorkflowId = await seedLoopWorkflow(api);
+    pageUid = await seedPage(api);
+    await api.request.dispose();
+  });
+
   test.describe(locale, () => {
     for (const c of cases) {
       test(c.name, async ({ page }) => {

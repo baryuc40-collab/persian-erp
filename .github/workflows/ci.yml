@@ -166,16 +166,19 @@ jobs:
       - name: Client tests
         run: yarn test --client packages/plugins/@persian-erp --run
 
+  # Split by spec file across parallel shards (Playwright --shard), each with its own NocoBase and database, so the
+  # job takes a third of the time it did on one runner. Every test still runs in exactly one shard. The e2e-result
+  # job below gathers the shards: one status to watch, and one commit for new reference screenshots.
   e2e:
-    name: E2E (Persian and RTL)
+    name: E2E (Persian and RTL) ${{ matrix.shard }}/${{ strategy.job-total }}
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    permissions:
-      contents: write
-      pull-requests: write
-      actions: write
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
     env:
       # Same-repo pull requests can receive commits with new reference screenshots; forks only compare.
       CAN_PUSH: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
@@ -229,7 +232,62 @@ jobs:
       # Missing reference screenshots are written instead of failing; with the update-snapshots label all of them
       # are rewritten. Existing references are compared otherwise.
       - name: Run e2e tests
-        run: npx playwright test -c e2e/playwright.config.ts --update-snapshots=${{ env.UPDATE_ALL == 'true' && 'changed' || 'missing' }}
+        run: >-
+          npx playwright test -c e2e/playwright.config.ts
+          --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+          --update-snapshots=${{ env.UPDATE_ALL == 'true' && 'changed' || 'missing' }}
+      # New or rewritten reference screenshots go to the e2e-result job, which commits those of all shards at once.
+      - name: Collect reference screenshots
+        if: env.CAN_PUSH == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/screenshots"
+          git ls-files --others --modified --exclude-standard -z e2e/__screenshots__ | xargs -0 -r cp -t "$RUNNER_TEMP/screenshots"
+          ls "$RUNNER_TEMP/screenshots"
+      - name: Upload reference screenshots
+        if: env.CAN_PUSH == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screenshots-${{ matrix.shard }}
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore
+      - name: Upload screenshots and report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results-${{ matrix.shard }}
+          path: |
+            storage/playwright/e2e-results
+            storage/playwright/e2e-report
+
+  e2e-result:
+    name: E2E (Persian and RTL)
+    needs: [changes, e2e]
+    if: always() && needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      CAN_PUSH: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+      UPDATE_ALL: ${{ contains(github.event.pull_request.labels.*.name, 'update-snapshots') }}
+    steps:
+      - name: All shards passed
+        run: |
+          echo "Shards: ${{ needs.e2e.result }}"
+          test "${{ needs.e2e.result }}" = success
+      - uses: actions/checkout@v4
+        if: env.CAN_PUSH == 'true'
+        with:
+          ref: ${{ github.head_ref }}
+      - name: Download reference screenshots
+        if: env.CAN_PUSH == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-screenshots-*
+          merge-multiple: true
+          path: e2e/__screenshots__
       - name: Commit reference screenshots
         if: env.CAN_PUSH == 'true'
         env:
@@ -247,14 +305,6 @@ jobs:
           if [ "$UPDATE_ALL" = 'true' ]; then
             gh api -X DELETE "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/labels/update-snapshots" || true
           fi
-      - name: Upload screenshots and report
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: e2e-results
-          path: |
-            storage/playwright/e2e-results
-            storage/playwright/e2e-report
 
   # The task inbox of plugin-bpm with a real BPMN engine (STORY-082). Separate from the job above, so its
   # screenshots and settings pages stay without the plugin.
