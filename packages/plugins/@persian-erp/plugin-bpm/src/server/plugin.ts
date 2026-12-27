@@ -38,6 +38,8 @@ import { BpmModuleProcesses } from './module-processes';
 import { ALERT_RULES_COLLECTION, ALERTS_COLLECTION, BpmMonitor } from './monitor';
 import { OperatonEngine } from './operaton';
 import { BpmOutbox, OUTBOX_COLLECTION } from './outbox';
+import { BpmMenus } from './menus';
+import { BpmRequests, REQUESTS_RESOURCE } from './requests';
 import { BpmRegistry, BUILDERS, INSTANCES_COLLECTION, PROCESSES_COLLECTION } from './registry';
 import { SERVICE_TASK_TRIGGER, ServiceTaskTrigger } from './service-task-trigger';
 import { START_INSTRUCTION, StartProcessInstruction } from './start-instruction';
@@ -51,7 +53,16 @@ const NAMESPACE = '@persian-erp/plugin-bpm';
 const SETTINGS_ID = 1;
 // The actions of the resource bpm for administrators; bpm:deploy needs the snippet pm.bpm.deploy (STORY-103) and
 // bpm:metrics a key of its own.
-const BPM_ACTIONS = ['getSettings', 'saveSettings', 'test', 'processes', 'monitor', 'failures', 'retryIncident'];
+const BPM_ACTIONS = [
+  'getSettings',
+  'saveSettings',
+  'test',
+  'processes',
+  'monitor',
+  'failures',
+  'retryIncident',
+  'connectMenu',
+];
 // The connection log and the outbox can be read, never changed through the API; outbox rows only by «send again» and
 // «put aside».
 const READ_ACTIONS = ['list', 'get', 'count', 'export'];
@@ -140,6 +151,12 @@ export class PluginBpmServer extends Plugin {
   /** The BPMN models of the process designer, bpmDesigns, and their deployment (STORY-103). */
   designer = new BpmDesigner(this);
 
+  /** «Start a process», «My requests» and the process status of a record (STORY-100). */
+  requests = new BpmRequests(this);
+
+  /** The wizard «Connect to a menu» (STORY-100). */
+  menus = new BpmMenus(this);
+
   /** The page of one instance and the work of a process manager on it, with bpmHistory (STORY-098). */
   instances = new BpmInstances(this);
 
@@ -199,6 +216,8 @@ export class PluginBpmServer extends Plugin {
     });
     // Open to every signed-in user; the actions return and accept only the user's own tasks (STORY-082).
     this.app.acl.allow(TASKS_RESOURCE, ['list', 'get', 'complete'], 'loggedIn');
+    // The same for the requests: each action checks the start roles of the process or who may see the instance.
+    this.app.acl.allow(REQUESTS_RESOURCE, ['catalog', 'start', 'mine', 'status'], 'loggedIn');
     // For Prometheus, with the key of BPM_METRICS_KEY instead of a user; off while it is not set.
     this.app.acl.allow(BPM_RESOURCE, 'metrics', 'public');
     // A user whose roles may not read bpmInstances still reads the instances they started (STORY-095).
@@ -325,9 +344,14 @@ export class PluginBpmServer extends Plugin {
         failures: (ctx: Context, next: Next) => this.failuresAction(ctx, next),
         retryIncident: (ctx: Context, next: Next) => this.retryIncidentAction(ctx, next),
         metrics: (ctx: Context, next: Next) => this.metricsAction(ctx, next),
+        connectMenu: async (ctx: Context, next: Next) => {
+          ctx.body = await this.menus.connect(ctx, ctx.action.params.values || {});
+          await next();
+        },
       },
     });
     this.app.resourceManager.define({ name: TASKS_RESOURCE, actions: new TaskInbox(this).actions });
+    this.app.resourceManager.define({ name: REQUESTS_RESOURCE, actions: this.requests.actions });
   }
 
   /**
@@ -460,6 +484,10 @@ export class PluginBpmServer extends Plugin {
       ctx.throw(400, this.tr(ctx, 'This process is in the list already'));
     }
     values.key = key;
+    if (typeof values.collection === 'string') values.collection = values.collection.trim() || null;
+    if (values.collection && !this.db.getCollection(values.collection as string)) {
+      ctx.throw(400, this.tr(ctx, 'There is no collection {{collection}}', { collection: String(values.collection) }));
+    }
     if (values.deadlines !== undefined && values.deadlines !== null)
       values.deadlines = this.checkDeadlines(ctx, values);
     ctx.action.params.values = values;

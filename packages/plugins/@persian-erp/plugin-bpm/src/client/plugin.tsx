@@ -3,7 +3,13 @@ import React from 'react';
 // @ts-ignore
 import pkg from '../../package.json';
 import { BpmTaskInboxBlockModel } from '../client-v2/TaskInboxBlockModel';
+import {
+  BpmMyRequestsBlockModel,
+  BpmProcessStatusBlockModel,
+  BpmStartBlockModel,
+} from '../client-v2/RequestBlockModels';
 import { BPM_SETTINGS_KEY, BpmSettings } from './BpmSettings';
+import { ConnectMenuPage } from './ConnectMenuPage';
 import { InstancesPage } from './InstancePage';
 import { MonitorPage } from './MonitorPage';
 import { ProcessDesignerPage } from './ProcessDesignerPage';
@@ -45,7 +51,14 @@ export class PluginBpmClient extends Plugin {
       Component: () => <WorkingCalendarPage api={this.app.apiClient} />,
       aclSnippet: 'pm.bpm',
     });
-    // The process designer (STORY-103), the fourth tab; deploying needs the snippet pm.bpm.deploy as well.
+    // The wizard that puts a process in a menu (STORY-100), the fourth tab.
+    this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.menus`, {
+      title: `{{t("Connect to a menu", { ns: "${pkg.name}" })}}`,
+      Component: () => <ConnectMenuPage api={this.app.apiClient} />,
+      aclSnippet: 'pm.bpm',
+    });
+
+    // The process designer (STORY-103), the fifth tab; deploying needs the snippet pm.bpm.deploy as well.
     this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.designer`, {
       title: `{{t("Process design", { ns: "${pkg.name}" })}}`,
       Component: () => <ProcessDesignerPage api={this.app.apiClient} />,
@@ -87,8 +100,13 @@ export class PluginBpmClient extends Plugin {
       }
     }
 
-    // The task inbox block of modern pages (STORY-082).
-    this.flowEngine.registerModels({ BpmTaskInboxBlockModel });
+    // The task inbox block of modern pages (STORY-082), and the start, requests and status blocks (STORY-100).
+    this.flowEngine.registerModels({
+      BpmTaskInboxBlockModel,
+      BpmStartBlockModel,
+      BpmMyRequestsBlockModel,
+      BpmProcessStatusBlockModel,
+    });
   }
 }
 
