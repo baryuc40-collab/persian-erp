@@ -111,7 +111,11 @@ export const ProcessDesignerPage = ({ api }: { api: DesignerApi }) => {
     try {
       const { data } = await api.request({
         url: 'bpmModels:list',
-        params: { paginate: false, sort: ['title'], fields: ['id', 'processId', 'title', 'status', 'version', 'deployedAt'] },
+        params: {
+          paginate: false,
+          sort: ['title'],
+          fields: ['id', 'processId', 'title', 'status', 'version', 'deployedAt'],
+        },
       });
       setModels(data?.data || []);
       setLoadError('');
@@ -257,14 +261,7 @@ export const ProcessDesignerPage = ({ api }: { api: DesignerApi }) => {
           },
         ]}
       />
-      <Modal
-        open={choosing}
-        title={t('New process')}
-        width={760}
-        footer={null}
-        onCancel={closeChoice}
-        destroyOnClose
-      >
+      <Modal open={choosing} title={t('New process')} width={760} footer={null} onCancel={closeChoice} destroyOnClose>
         {builder === null ? (
           <Row gutter={16}>
             <Col span={12}>
@@ -434,7 +431,12 @@ const ModelEditor = ({
       const { data } =
         model.id === null
           ? await api.request({ url: 'bpmModels:create', method: 'post', data: values })
-          : await api.request({ url: 'bpmModels:update', method: 'post', params: { filterByTk: model.id }, data: values });
+          : await api.request({
+              url: 'bpmModels:update',
+              method: 'post',
+              params: { filterByTk: model.id },
+              data: values,
+            });
       const row = Array.isArray(data?.data) ? data.data[0] : data?.data;
       setDirty(false);
       onSaved({ id: row.id, status: row.status, title: row.title, processId: row.processId });
@@ -609,7 +611,9 @@ const ModelEditor = ({
             xml={xml}
             lang={lang}
             onChange={onChange}
-            onError={(error) => setOpenError(t('The BPMN file could not be opened: {{error}}', { error: error.message }))}
+            onError={(error) =>
+              setOpenError(t('The BPMN file could not be opened: {{error}}', { error: error.message }))
+            }
             onSimulate={setSimulating}
           />
         </Suspense>
@@ -676,7 +680,9 @@ const ModelEditor = ({
       ) : null}
       {tab === 'menu' ? (
         <Typography.Paragraph>
-          {t('After it is deployed, the process can be started from a menu of NocoBase, with the «Start process» node of a workflow.')}
+          {t(
+            'After it is deployed, the process can be started from a menu of NocoBase, with the «Start process» node of a workflow.',
+          )}
         </Typography.Paragraph>
       ) : null}
     </Card>

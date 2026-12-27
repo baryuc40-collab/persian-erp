@@ -123,7 +123,10 @@ describe('bpm process designer', () => {
       [{ xml: '' }, 'The model has no BPMN file'],
       [{ xml: '<notes />' }, 'This is not a BPMN or form file'],
       [{ xml: simpleModel({ diagram: false }) }, 'The model has no diagram (BPMN DI)'],
-      [{ xml: simpleModel({ id: 'leave.request' }) }, 'The process ID may only have English letters, digits, _ and -, and must start with a letter'],
+      [
+        { xml: simpleModel({ id: 'leave.request' }) },
+        'The process ID may only have English letters, digits, _ and -, and must start with a letter',
+      ],
       [{ xml: simpleModel() }, 'There is a model of the process leave_request already'],
     ] as const) {
       const refused = await agent.resource('bpmModels').create({ values });
@@ -184,17 +187,21 @@ describe('bpm process designer', () => {
     const { id } = created.body.data;
 
     expect((await designer.resource('bpmModels').deploy({ filterByTk: id })).status).toBe(403);
-    expect(
-      (await designer.resource('bpm').deploy({ values: { name: 'x.bpmn', content: simpleModel() } })).status,
-    ).toBe(403);
+    expect((await designer.resource('bpm').deploy({ values: { name: 'x.bpmn', content: simpleModel() } })).status).toBe(
+      403,
+    );
     expect(deployed).toEqual([]);
 
     const res = await deployer.resource('bpmModels').deploy({ filterByTk: id });
     expect(res.status).toBe(200);
     expect(res.body.data).toMatchObject({ status: 'deployed', version: 1, deploymentId: 'd-1' });
     expect(res.body.data.deployedBy).toMatchObject({ id: owner.get('id') });
-    expect(deployed).toEqual([{ name: 'leave_request', files: [{ name: 'leave_request.bpmn', content: simpleModel() }] }]);
-    const [event] = (await app.db.getRepository('bpmEvents').find({ filter: { event: 'deploy' } })).map((r) => r.toJSON());
+    expect(deployed).toEqual([
+      { name: 'leave_request', files: [{ name: 'leave_request.bpmn', content: simpleModel() }] },
+    ]);
+    const [event] = (await app.db.getRepository('bpmEvents').find({ filter: { event: 'deploy' } })).map((r) =>
+      r.toJSON(),
+    );
     expect(event).toMatchObject({
       status: 'ok',
       userId: owner.get('id'),

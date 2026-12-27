@@ -262,7 +262,11 @@ export async function lintModel(xml: string, options: LintOptions = {}): Promise
     config: { rules: CATEGORIES },
     resolver: {
       resolveRule: (pkg: string, name: string) =>
-        pkg === 'bpmnlint' ? builtInRules[name] : pkg === 'bpmnlint-plugin-bpm' ? () => pluginRules[name](options) : null,
+        pkg === 'bpmnlint'
+          ? builtInRules[name]
+          : pkg === 'bpmnlint-plugin-bpm'
+          ? () => pluginRules[name](options)
+          : null,
       resolveConfig: () => null,
     },
   });
