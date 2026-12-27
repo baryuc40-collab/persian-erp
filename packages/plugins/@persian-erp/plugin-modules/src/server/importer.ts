@@ -3,6 +3,7 @@ import type { BelongsToManyRepository, Transaction } from '@nocobase/database';
 import { ModuleFile, ModuleRoute } from '../shared/format';
 import { checkModuleFile, compareVersions, FileProblem } from '../shared/validate';
 import { saveInstalledHash } from './installed-hash';
+import { problemsOf, processesOf, processId, providerProcesses } from './processes';
 
 type Row = Record<string, any>;
 
@@ -22,7 +23,7 @@ interface WorkflowPlugin {
   instructions: Registry;
 }
 
-export type ConflictKind = 'module' | 'collection' | 'role' | 'menu' | 'workflow' | 'uid';
+export type ConflictKind = 'module' | 'collection' | 'role' | 'menu' | 'workflow' | 'process' | 'uid';
 
 export class ModuleImportError extends Error {
   constructor(
@@ -36,6 +37,28 @@ export class ModuleImportError extends Error {
 export interface ImportOptions {
   /** Runs inside the transaction after every record is written; tests use it to fail at the last step. */
   beforeCommit?: (transaction: Transaction) => Promise<void>;
+  /** The user who imports, for the connection log of the deployments. */
+  userId?: unknown;
+}
+
+/**
+ * Deploys the BPMN models of processes in the transaction, last before it is committed, as the engine cannot take a
+ * deployment back: a refused deployment rolls the import back with the engine's reason (STORY-106).
+ */
+export async function deployProcesses(
+  app: Application,
+  processes: ReturnType<typeof providerProcesses>,
+  options: { transaction: Transaction; userId?: unknown },
+) {
+  const provider = processesOf(app);
+  if (!provider || !processes.some((p) => p.builder === 'camunda')) return [];
+  try {
+    return await provider.deploy(processes, options);
+  } catch (error) {
+    const problems = problemsOf(error);
+    if (problems) throw new ModuleImportError(problems);
+    throw error;
+  }
 }
 
 export const RELATION_TYPES = new Set(['belongsTo', 'hasOne', 'hasMany', 'belongsToMany', 'belongsToArray']);
@@ -83,6 +106,8 @@ export interface OwnedNames {
   collections: Set<string>;
   roles: Set<string>;
   workflows: Set<string>;
+  /** Processes by builder and key, `camunda:purchase_request`. */
+  processes: Set<string>;
   uids: Set<string>;
 }
 
@@ -95,6 +120,7 @@ export function namesOf(file: ModuleFile): OwnedNames {
     collections: new Set(file.collections.map((c) => c.name as string)),
     roles: new Set(file.roles.map((r) => r.name)),
     workflows: new Set(file.workflows.map((w) => w.key)),
+    processes: new Set((file.bpmProcesses || []).map(processId)),
     uids: new Set([
       ...routeUids,
       ...file.uiSchemas.flatMap((s) => schemaUids(s)),
@@ -106,9 +132,15 @@ export function namesOf(file: ModuleFile): OwnedNames {
 
 /**
  * Checks the file and the install before anything is written. Throws ModuleImportError with every problem found.
- * For an upgrade, `owned` holds what the installed module has, which is not a conflict.
+ * For an upgrade, `owned` holds what the installed module has, which is not a conflict, and `deploy` the keys of the
+ * BPMN processes whose model it deploys; an import deploys every one.
  */
-export async function checkImport(app: Application, file: ModuleFile, owned?: OwnedNames) {
+export async function checkImport(
+  app: Application,
+  file: ModuleFile,
+  owned?: OwnedNames,
+  options: { deploy?: Set<string> } = {},
+) {
   const db = app.db;
   const { errors, warnings } = checkModuleFile(file, app.getVersion());
   if (errors.length) throw new ModuleImportError(errors);
@@ -170,9 +202,31 @@ export async function checkImport(app: Application, file: ModuleFile, owned?: Ow
       problems.push({ message: 'This install has no UI layout {{name}}', values: { name: uid } });
     }
   }
+  // Processes (STORY-106): plugin-bpm checks them, and an engine for the BPMN models it deploys.
+  let processConflicts: string[] = [];
+  if (file.bpmProcesses !== undefined && !Array.isArray(file.bpmProcesses)) {
+    problems.push({ message: 'The module file is incomplete' });
+  } else if (file.bpmProcesses?.length) {
+    const provider = processesOf(app);
+    if (!provider) {
+      problems.push({
+        message: 'The module has the processes {{keys}}, but the BPMN engine plugin is not enabled',
+        values: { keys: file.bpmProcesses.map((p) => p?.key).join(', ') },
+      });
+    } else {
+      const checked = await provider.check(providerProcesses(file), {
+        workflowKeys: file.workflows.map((w) => w.key),
+        owned: owned?.processes,
+        deploy: options.deploy,
+      });
+      problems.push(...checked.problems);
+      processConflicts = checked.conflicts;
+    }
+  }
   if (problems.length) throw new ModuleImportError(problems);
 
   const conflicts: { kind: ConflictKind; name: string }[] = [];
+  for (const name of processConflicts) conflicts.push({ kind: 'process', name });
   const mine = (set: keyof OwnedNames, name: string) => !!owned?.[set].has(name);
   const existing = async (collection: string, field: string, values: string[]) => {
     if (!values.length || !db.getCollection(collection)) return [];
@@ -436,8 +490,10 @@ export async function importPages(
 export async function importModule(app: Application, file: ModuleFile, options: ImportOptions = {}) {
   const db = app.db;
   const { warnings } = await checkImport(app, file);
+  const processes = providerProcesses(file);
   const transaction = await db.sequelize.transaction();
   let workflows: { id: unknown; enabled: boolean }[] = [];
+  let deployed: { key: string; version: number | null }[] = [];
   try {
     await importCollections(app, file, transaction);
     await importRoles(app, file, transaction);
@@ -463,6 +519,10 @@ export async function importModule(app: Application, file: ModuleFile, options: 
       },
       transaction,
     });
+    if (processes.length) {
+      await processesOf(app).write(file.module.key, processes, transaction);
+      deployed = await deployProcesses(app, processes, { transaction, userId: options.userId });
+    }
     await options.beforeCommit?.(transaction);
     await transaction.commit();
   } catch (error) {
@@ -487,5 +547,10 @@ export async function importModule(app: Application, file: ModuleFile, options: 
     collections: file.collections.map((c) => c.name as string),
     workflows: file.workflows.map((w) => w.key),
     roles: file.roles.map((r) => r.name),
+    processes: processes.map((p) => ({
+      builder: p.builder,
+      key: p.key,
+      ...(p.builder === 'camunda' ? { version: deployed.find((d) => d.key === p.key)?.version ?? null } : {}),
+    })),
   };
 }
