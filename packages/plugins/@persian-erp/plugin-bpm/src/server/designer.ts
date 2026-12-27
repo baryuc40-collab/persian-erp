@@ -1,13 +1,13 @@
 import type { Context, Next } from '@nocobase/actions';
 import { Finding, lintModel, parseModel, PROCESS_ID } from './lint';
+import { MAX_MODEL_BYTES } from './models';
 import type { PluginBpmServer } from './plugin';
 import { PROCESSES_COLLECTION } from './registry';
 import { SERVICE_TASK_TRIGGER } from './service-task-trigger';
 
-export const MODELS_COLLECTION = 'bpmModels';
+export const DESIGNS_COLLECTION = 'bpmDesigns';
 /** The ACL snippet «Deploy processes»: the only way to send a model to the engine (STORY-103). */
 export const DEPLOY_SNIPPET = 'pm.bpm.deploy';
-export const MAX_MODEL_BYTES = 2 * 1024 * 1024;
 // Kept by the plugin: a draft is saved with its file, and deployed only by «Deploy a new version».
 const KEPT_FIELDS = ['processId', 'status', 'version', 'deploymentId', 'deployedAt', 'deployedById', 'deployedBy'];
 
@@ -17,14 +17,14 @@ type Row = { get(name: string): any };
 export type TranslatedFinding = Omit<Finding, 'values'>;
 
 /**
- * The process designer of STORY-103 on the server: drafts of BPMN models in bpmModels, «Check the model» with
+ * The process designer of STORY-103 on the server: drafts of BPMN models in bpmDesigns, «Check the model» with
  * bpmnlint and the plugin's rules, and «Deploy a new version» for users with the snippet pm.bpm.deploy.
  */
 export class BpmDesigner {
   constructor(private bpm: PluginBpmServer) {}
 
-  private get models() {
-    return this.bpm.db.getRepository(MODELS_COLLECTION);
+  private get designs() {
+    return this.bpm.db.getRepository(DESIGNS_COLLECTION);
   }
 
   /** The types of the enabled «BPMN service task» workflows; null without the workflow plugin. */
@@ -57,7 +57,7 @@ export class BpmDesigner {
     const values = { ...(ctx.action.params.values || {}) } as Record<string, unknown>;
     const current: Row | null =
       ctx.action.actionName === 'update' && ctx.action.params.filterByTk
-        ? await this.models.findOne({ filterByTk: ctx.action.params.filterByTk })
+        ? await this.designs.findOne({ filterByTk: ctx.action.params.filterByTk })
         : null;
     for (const name of KEPT_FIELDS) delete values[name];
     if (values.xml !== undefined || !current) {
@@ -81,7 +81,7 @@ export class BpmDesigner {
       if (current?.get('deployedAt') && current.get('processId') !== processId) {
         ctx.throw(400, this.bpm.tr(ctx, 'The process ID of a deployed model cannot change'));
       }
-      const twin: Row | null = await this.models.findOne({ filter: { processId } });
+      const twin: Row | null = await this.designs.findOne({ filter: { processId } });
       if (twin && String(twin.get('id')) !== String(current?.get('id'))) {
         ctx.throw(400, this.bpm.tr(ctx, 'There is a model of the process {{id}} already', { id: processId }));
       }
@@ -100,7 +100,7 @@ export class BpmDesigner {
     const { values, filterByTk } = ctx.action.params;
     let xml = typeof values?.xml === 'string' ? values.xml : null;
     if (xml === null && filterByTk !== undefined) {
-      const row: Row | null = await this.models.findOne({ filterByTk });
+      const row: Row | null = await this.designs.findOne({ filterByTk });
       if (!row) ctx.throw(404);
       xml = row.get('xml') as string;
     }
@@ -116,7 +116,7 @@ export class BpmDesigner {
    * POST /v2/deployments, logged in bpmEvents with the user, and the process put in the process list.
    */
   async deployAction(ctx: Context, next: Next) {
-    const row: Row | null = await this.models.findOne({ filterByTk: ctx.action.params.filterByTk });
+    const row: Row | null = await this.designs.findOne({ filterByTk: ctx.action.params.filterByTk });
     if (!row) ctx.throw(404);
     const xml = row.get('xml') as string;
     const processId = row.get('processId') as string;
@@ -143,8 +143,10 @@ export class BpmDesigner {
         }),
       },
     );
+    // Kept with the files of every deployment, so an ERP module can carry the process (STORY-106).
+    await this.bpm.models.record([{ name: file, content: xml }], deployment);
     const definition = deployment.processes.find((process) => process.key === processId);
-    await this.models.update({
+    await this.designs.update({
       filterByTk: row.get('id'),
       values: {
         status: 'deployed',
@@ -156,7 +158,7 @@ export class BpmDesigner {
       hooks: false,
     });
     await this.register(processId, row.get('title') as string);
-    ctx.body = await this.models.findOne({ filterByTk: row.get('id'), appends: ['deployedBy'] });
+    ctx.body = await this.designs.findOne({ filterByTk: row.get('id'), appends: ['deployedBy'] });
     await next();
   }
 

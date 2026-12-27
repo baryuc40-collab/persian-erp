@@ -2,7 +2,7 @@
 id: STORY-099
 epic: EPIC-021
 title: پایش و هشدارها
-status: in-progress
+status: done
 model: sonnet
 ---
 
@@ -109,4 +109,4 @@ model: sonnet
 - [x] PR به این استوری لینک دارد
 - [x] بازبینی شد و ادغام شد (بخش سرور)؛ صفحه‌ی پایش در PR بعدی همین استوری
 - [x] صفحه‌ی پایش ([#122](https://github.com/baryuc40-collab/persian-erp/pull/122))
-- [ ] دکمه‌های صف ارسال در فهرست خطاها، که STORY-094 به این استوری سپرده بود و در #122 جا مانده بود ([#133](https://github.com/baryuc40-collab/persian-erp/pull/133))
+- [x] دکمه‌های صف ارسال در فهرست خطاها، که STORY-094 به این استوری سپرده بود و در #122 جا مانده بود ([#133](https://github.com/baryuc40-collab/persian-erp/pull/133))

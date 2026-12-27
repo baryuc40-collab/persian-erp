@@ -146,6 +146,22 @@ ERROR   M002 crm.erp-module.json collections[crm_people].fields[name].uiSchema.t
 |---|---|
 | فیلد `item` به `inventory_items` و `"modules": { "inventory": "1.2.0" }` | فیلد `item` به `inventory_items` و `inventory_items` در `requires.collections` |
 
+<a id="m009"></a>
+
+### M009: فرایند کامل
+
+هر فرایند `bpmProcesses` (STORY-106) سازنده‌ی `nocobase` یا `camunda`، کلید و عنوان فارسی دارد و در فایل یک بار آمده است. ابزار این‌ها را هم خطا می‌داند:
+- فرایند NocoBase که گردش‌کار هم‌کلیدش در `workflows` نیست
+- فرایند BPMN که در `model.files` مدلی ندارد که آن را تعریف کند، یا مدلش به فرمی (`formId`) وصل است که در فایل نیست
+- نقش شروعی که نقش ماژول نیست، و `menu` که `ref` منوی ماژول نیست
+- سازنده‌ای که در `requires.processBuilders` نیامده (M007)
+
+خروجی گرفتن همه‌ی این‌ها را خودش درست می‌نویسد.
+
+| درست | نادرست |
+|---|---|
+| `camunda` با `purchase-request.bpmn` و دو فرمی که مدل به آن‌ها وصل است | `camunda` با مدلی که فرم `purchase-approve` را می‌خواهد ولی فرم در فایل نیست |
+
 ## افزودن قاعده
 
 - **شناسه:** قاعده‌ی تازه شناسه‌ی بعدی را می‌گیرد. شناسه‌ها هیچ‌وقت دوباره استفاده نمی‌شوند.

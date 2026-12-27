@@ -53,7 +53,7 @@ owner: mmsh
 ## استوری‌ها
 | شناسه | عنوان | وضعیت |
 | --- | --- | --- |
-| [STORY-074](STORY-074-upgrade-decision.md) | تصمیم ارتقا و حذف ماژول | in-review |
-| [STORY-075](STORY-075-module-remove.md) | حذف ماژول نصب‌شده | in-review |
-| [STORY-076](STORY-076-module-upgrade-server.md) | ارتقای ماژول (سرور) | in-review |
-| [STORY-077](STORY-077-module-upgrade-ui.md) | ارتقای ماژول در صفحه‌ی ماژول‌ها و کاتالوگ | in-review |
+| [STORY-074](STORY-074-upgrade-decision.md) | تصمیم ارتقا و حذف ماژول | done |
+| [STORY-075](STORY-075-module-remove.md) | حذف ماژول نصب‌شده | done |
+| [STORY-076](STORY-076-module-upgrade-server.md) | ارتقای ماژول (سرور) | done |
+| [STORY-077](STORY-077-module-upgrade-ui.md) | ارتقای ماژول در صفحه‌ی ماژول‌ها و کاتالوگ | done |

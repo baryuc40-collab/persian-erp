@@ -10,6 +10,8 @@ export interface ModuleSummary {
   pages: { title: string; type: string }[];
   workflows: { key: string; title: string; enabled: boolean }[];
   roles: { name: string; title: string }[];
+  /** Its processes (STORY-106): nocobase or camunda, with the version of a BPMN model. */
+  processes: { builder: string; key: string; title: string; version: number | null }[];
   /** Other modules it needs installed first, with the lowest version (requires.modules). */
   requiredModules: { key: string; version: string }[];
 }
@@ -42,6 +44,12 @@ export function summarizeModule(file: Partial<ModuleFile>): ModuleSummary {
       enabled: !!w.enabled,
     })),
     roles: list<Record<string, unknown>>(file.roles).map((r) => ({ name: text(r.name), title: text(r.title) })),
+    processes: list<Record<string, unknown>>(file.bpmProcesses).map((p) => ({
+      builder: text(p.builder),
+      key: text(p.key),
+      title: text(p.title),
+      version: typeof p.version === 'number' ? p.version : null,
+    })),
     requiredModules: Object.entries(
       file.requires?.modules && typeof file.requires.modules === 'object' ? file.requires.modules : {},
     ).map(([key, version]) => ({ key, version: text(version) })),

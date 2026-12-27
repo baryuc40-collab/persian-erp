@@ -286,5 +286,7 @@
   "Default flow: {{flow}}": "Default flow: {{flow}}",
   "No default flow": "No default flow",
   "The deadlines of the steps are set in the process list after the process is deployed.": "The deadlines of the steps are set in the process list after the process is deployed.",
-  "After it is deployed, the process can be started from a menu of NocoBase, with the «Start process» node of a workflow.": "After it is deployed, the process can be started from a menu of NocoBase, with the «Start process» node of a workflow."
+  "After it is deployed, the process can be started from a menu of NocoBase, with the «Start process» node of a workflow.": "After it is deployed, the process can be started from a menu of NocoBase, with the «Start process» node of a workflow.",
+  "The deployed models are kept by the plugin and are read-only": "The deployed models are kept by the plugin and are read-only",
+  "Module removal": "Module removal"
 }

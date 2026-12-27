@@ -286,5 +286,7 @@
   "Default flow: {{flow}}": "مسیر پیش‌فرض: {{flow}}",
   "No default flow": "بی‌مسیر پیش‌فرض",
   "The deadlines of the steps are set in the process list after the process is deployed.": "مهلت مرحله‌ها پس از استقرار در فهرست فرایندها تعیین می‌شود.",
-  "After it is deployed, the process can be started from a menu of NocoBase, with the «Start process» node of a workflow.": "پس از استقرار، فرایند را می‌توان با نود «شروع فرایند» یک گردش‌کار از منوهای NocoBase شروع کرد."
+  "After it is deployed, the process can be started from a menu of NocoBase, with the «Start process» node of a workflow.": "پس از استقرار، فرایند را می‌توان با نود «شروع فرایند» یک گردش‌کار از منوهای NocoBase شروع کرد.",
+  "The deployed models are kept by the plugin and are read-only": "مدل‌های مستقرشده را خود پلاگین نگه می‌دارد و فقط‌خواندنی‌اند",
+  "Module removal": "حذف ماژول"
 }

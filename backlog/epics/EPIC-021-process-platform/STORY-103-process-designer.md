@@ -39,7 +39,7 @@ model: opus
 - بار فقط در صفحه‌ی طراحی (`import()` تنبل) تا حجم بقیه‌ی برنامه بالا نرود.
 - ترجمه با ماژول `translate` و واژه‌نامه‌ی فارسی که از `glossary/fa-IR.csv` ساخته می‌شود.
 - راست‌به‌چپ: بوم چپ‌به‌راست، `tspan{direction:rtl;unicode-bidi:embed}` برای برچسب‌ها، و پنل و نوار ابزار راست‌به‌چپ با ویژگی‌های منطقی CSS.
-- مجموعه‌ی `bpmModels` برای پیش‌نویس‌ها با نسخه، وضعیت و فایل.
+- مجموعه‌ی `bpmDesigns` برای پیش‌نویس‌ها با نسخه، وضعیت و فایل. (نام `bpmModels` را [STORY-106](STORY-106-process-in-modules.md) برای فایل‌های مستقرشده گرفت.)
 - موتور فایل یکسان با همان نام را نسخه‌ی تازه حساب نمی‌کند، ولی همان فایل با نام دیگر را می‌کند (آزموده روی 8.10.7).
 
 ## آزمون
@@ -47,17 +47,17 @@ model: opus
 - بررسی دستی/تصویری: تصویر مرجع ویرایشگر با برچسب‌های بلند فارسی.
 
 ## پیاده‌سازی
-- **مجموعه‌ی `bpmModels`** ([`bpm-models-collection.ts`](../../../packages/plugins/@persian-erp/plugin-bpm/src/server/bpm-models-collection.ts)): شناسه‌ی فرایند (یکتا)، عنوان، فایل BPMN، وضعیت (`draft` یا `deployed`)، نسخه، شناسه‌ی استقرار موتور، زمان و کاربر استقرار.
+- **مجموعه‌ی `bpmDesigns`** ([`bpm-designs-collection.ts`](../../../packages/plugins/@persian-erp/plugin-bpm/src/server/bpm-designs-collection.ts)): شناسه‌ی فرایند (یکتا)، عنوان، فایل BPMN، وضعیت (`draft` یا `deployed`)، نسخه، شناسه‌ی استقرار موتور، زمان و کاربر استقرار.
   - پیش از هر ذخیره ([`designer.ts`](../../../packages/plugins/@persian-erp/plugin-bpm/src/server/designer.ts)) بررسی می‌شود: XML درست، حداکثر ۲ مگابایت، فقط یک فرایند، شناسه‌ی فرایند مثل `purchase_request` (حرف لاتین در آغاز)، و داشتن DI. شناسه‌ی فرایند پس از اولین استقرار عوض نمی‌شود.
   - هر تغییر فایل، وضعیت را به «پیش‌نویس» برمی‌گرداند. ستون‌های استقرار فقط با «استقرار» نوشته می‌شوند.
-- **بررسی مدل** (`bpmModels:validate`، با فایل یا شناسه‌ی پیش‌نویس) با bpmnlint و قاعده‌های ما در [`lint/index.ts`](../../../packages/plugins/@persian-erp/plugin-bpm/lint/index.ts). هر یافته شناسه، نام مرحله، قاعده، نوع (خطا یا هشدار) و پیام فارسی دارد.
+- **بررسی مدل** (`bpmDesigns:validate`، با فایل یا شناسه‌ی پیش‌نویس) با bpmnlint و قاعده‌های ما در [`lint/index.ts`](../../../packages/plugins/@persian-erp/plugin-bpm/lint/index.ts). هر یافته شناسه، نام مرحله، قاعده، نوع (خطا یا هشدار) و پیام فارسی دارد.
   - قاعده‌های ما: فرایند اجراپذیر، کار انسانی با `zeebe:userTask` و مسئول (`assignee` یا `candidateGroups`)، کار سرویس با `zeebe:taskDefinition` و گردش‌کار فعال NocoBase از نوع `bpm-service-task` با همان نوع، و دروازه‌ی انشعابی با مسیر پیش‌فرض.
   - از bpmnlint قاعده‌های ساختاری خطا‌اند (رویداد آغاز و پایان، عنصر جدا، انشعاب یا پیوند ضمنی، مسیر شرطی، DI). `label-required`، `fake-join` و `superfluous-gateway` هشدارند و استقرار را نمی‌بندند.
   - bpmnlint و zeebe-bpmn-moddle در build با esbuild در `dist/lint-bundle.js` بسته‌بندی می‌شوند، چون کپی خودکار وابستگی‌های سرور NocoBase بسته‌ی بی‌`main` و قاعده‌های تکی bpmnlint را نمی‌برد ([`build.config.js`](../../../packages/plugins/@persian-erp/plugin-bpm/build.config.js)).
-- **استقرار** (`bpmModels:deploy`): مدل دوباره بررسی می‌شود و با خطا ۴۰۰ می‌گیرد. بعد با `deploy` آداپتور (`POST /v2/deployments`) و نام ثابت `<processId>.bpmn` مستقر می‌شود.
-  - ردیف وضعیت «مستقر»، نسخه‌ی موتور، شناسه‌ی استقرار، زمان و کاربر را می‌گیرد. رویداد `deploy` با کاربر، فایل و نسخه در `bpmEvents` می‌ماند.
+- **استقرار** (`bpmDesigns:deploy`): مدل دوباره بررسی می‌شود و با خطا ۴۰۰ می‌گیرد. بعد با `deploy` آداپتور (`POST /v2/deployments`) و نام ثابت `<processId>.bpmn` مستقر می‌شود.
+  - ردیف وضعیت «مستقر»، نسخه‌ی موتور، شناسه‌ی استقرار، زمان و کاربر را می‌گیرد. رویداد `deploy` با کاربر، فایل و نسخه در `bpmEvents` می‌ماند. فایل مثل هر استقرار دیگر در `bpmModels` هم نگه داشته می‌شود تا ماژول ERP بتواند فرایند را ببرد ([STORY-106](STORY-106-process-in-modules.md)).
   - فرایند در اولین استقرار با سازنده‌ی `camunda` در `bpmProcesses` ثبت می‌شود.
-- **دسترسی:** تکه‌ی تازه‌ی `pm.bpm.deploy` («استقرار فرایند») `bpmModels:deploy` و `bpm:deploy` را دارد. `pm.bpm` بقیه را دارد: ساخت، ویرایش، حذف و بررسی پیش‌نویس‌ها. `bpm:deploy` از `pm.bpm` بیرون آمد تا استقرار فایل هم فقط با این تکه باشد. نقش‌هایی که `pm.*` دارند (مثل مدیر) هر دو را دارند.
+- **دسترسی:** تکه‌ی تازه‌ی `pm.bpm.deploy` («استقرار فرایند») `bpmDesigns:deploy` و `bpm:deploy` را دارد. `pm.bpm` بقیه را دارد: ساخت، ویرایش، حذف و بررسی پیش‌نویس‌ها. `bpm:deploy` از `pm.bpm` بیرون آمد تا استقرار فایل هم فقط با این تکه باشد. نقش‌هایی که `pm.*` دارند (مثل مدیر) هر دو را دارند.
 - **صفحه‌ی «طراحی فرایند»** ([`ProcessDesignerPage.tsx`](../../../packages/plugins/@persian-erp/plugin-bpm/src/client/ProcessDesignerPage.tsx)) تب چهارم «تنظیمات ← موتور BPMN» در هر دو کلاینت است:
   - فهرست مدل‌ها با وضعیت و نسخه، «باز کردن فایل BPMN» و «فرایند تازه».
   - «فرایند تازه» دو کارت دارد. «گردش‌کار NocoBase (ساده)» گردش‌کار غیرفعال می‌سازد، آن را در `bpmProcesses` با سازنده‌ی `nocobase` ثبت می‌کند و بوم گردش‌کار را باز می‌کند. «فرایند BPMN (پیشرفته)» عنوان و شناسه‌ی فرایند را می‌پرسد و ویرایشگر را با الگوی آغاز ← کار انسانی ← پایان باز می‌کند.
@@ -70,7 +70,7 @@ model: opus
   - الگوی فرایند تازه و نمودار از راست به چپ کشیده می‌شوند و نشان bpmn.io دیده می‌شود.
 
 ### آزمون
-- [`designer.test.ts`](../../../packages/plugins/@persian-erp/plugin-bpm/src/server/__tests__/designer.test.ts)، ۴ آزمون سرور: ذخیره‌ی پیش‌نویس و ردهای آن؛ بررسی مدل با یافته‌ها و نام مرحله‌ها، از جمله `purchase-request.bpmn` (دو دروازه‌ی «تأیید شد؟» بی‌مسیر پیش‌فرض و سه کار سرویس بی‌گردش‌کار، که پس از ساختن گردش‌کارها از ۵ خطا به ۲ می‌رسد)؛ استقرار با ۴۰۳ برای نقش فقط با `pm.bpm` (هم `bpmModels:deploy` و هم `bpm:deploy`)، استقرار با `pm.bpm.deploy`، رویداد با کاربر، ثبت یک‌باره در `bpmProcesses`، نسخه‌ی ۲ پس از تغییر و رد تغییر شناسه؛ و بسته بودن استقرار با خطا.
+- [`designer.test.ts`](../../../packages/plugins/@persian-erp/plugin-bpm/src/server/__tests__/designer.test.ts)، ۴ آزمون سرور: ذخیره‌ی پیش‌نویس و ردهای آن؛ بررسی مدل با یافته‌ها و نام مرحله‌ها، از جمله `purchase-request.bpmn` (دو دروازه‌ی «تأیید شد؟» بی‌مسیر پیش‌فرض و سه کار سرویس بی‌گردش‌کار، که پس از ساختن گردش‌کارها از ۵ خطا به ۲ می‌رسد)؛ استقرار با ۴۰۳ برای نقش فقط با `pm.bpm` (هم `bpmDesigns:deploy` و هم `bpm:deploy`)، استقرار با `pm.bpm.deploy`، رویداد با کاربر، ردیف `bpmModels`، ثبت یک‌باره در `bpmProcesses`، نسخه‌ی ۲ پس از تغییر و رد تغییر شناسه؛ و بسته بودن استقرار با خطا.
 - [`ProcessDesignerPage.test.tsx`](../../../packages/plugins/@persian-erp/plugin-bpm/src/client/__tests__/ProcessDesignerPage.test.tsx)، ۵ آزمون کلاینت: خواندن تکه‌های نقش، ترجمه‌ی bpmn-js با نگه داشتن متغیرها، دو کارت و ساخت گردش‌کار NocoBase، ذخیره و بررسی و استقرار فرایند BPMN تازه، و نبودن دکمه‌ی استقرار بی‌تکه.
 - [`e2e/bpm/designer.e2e.ts`](../../../e2e/bpm/designer.e2e.ts)، ۴ آزمون: کارت NocoBase تا بوم گردش‌کار؛ کشیدن فرایند BPMN، بررسی، دادن نقش مسئول در پنل، ذخیره، استقرار، رویداد و ثبت فرایند، و اجرای آزمایشی؛ «درخواست خرید» با برچسب‌های فارسی و یافته‌های دروازه؛ و کاربر بی‌تکه (بی‌دکمه و ۴۰۳).
 - **تصویر مرجع** ویرایشگر با برچسب‌های بلند فارسی: `screenshots/28-fa-bpmn-designer-story-103.png` در پوشه‌ی پروژه.

@@ -1,26 +1,25 @@
 import { defineCollection } from '@nocobase/database';
 
-// The BPMN models of the process designer (STORY-103): one row for each process, with its draft and what was last
-// deployed of it. A draft is saved here and never goes to the engine; «Deploy a new version» sends it as
-// `<processId>.bpmn`, the same name each time, so the engine makes a new version only when the model changed.
+// The files of the BPMN models and Camunda forms deployed from this install, by file name, as they were last deployed
+// (STORY-106). The engine keeps every version; this keeps the last one, so an ERP module can carry the model of its
+// process without asking the engine. Written by the plugin on each deployment; read-only through the API.
 export default defineCollection({
   name: 'bpmModels',
-  createdBy: true,
-  updatedBy: true,
   createdAt: true,
   updatedAt: true,
   fields: [
-    // The ID of the process in the model, also the name of its file on the engine. Set by the plugin from the file.
-    { type: 'string', name: 'processId', unique: true },
-    { type: 'string', name: 'title' },
-    // The draft: a BPMN 2.0 file with its diagram (BPMN DI) and the zeebe: extensions of Camunda 8.
-    { type: 'text', name: 'xml' },
-    // draft: changed since the last deployment, or never deployed; deployed: the same as the last deployment.
-    { type: 'string', name: 'status', defaultValue: 'draft' },
-    // The engine's version of the process after the last deployment.
-    { type: 'integer', name: 'version' },
+    // The file name, the same for all versions of a model: purchase-request.bpmn, purchase-approve.form.
+    { type: 'string', name: 'name', unique: true },
+    // bpmn or form.
+    { type: 'string', name: 'kind' },
+    { type: 'text', name: 'content' },
+    // The IDs of the processes a model defines, and of the Camunda forms its user tasks link to; the ID of a form.
+    { type: 'json', name: 'processKeys', defaultValue: [] },
+    { type: 'json', name: 'formIds', defaultValue: [] },
+    { type: 'string', name: 'formId' },
+    // The version the engine gave each process of the model, such as {"purchase_request": 3}.
+    { type: 'json', name: 'versions', defaultValue: {} },
     { type: 'string', name: 'deploymentId' },
     { type: 'date', name: 'deployedAt' },
-    { type: 'belongsTo', name: 'deployedBy', target: 'users', foreignKey: 'deployedById', onDelete: 'SET NULL' },
   ],
 });

@@ -4,7 +4,7 @@ import path from 'path';
 import { BpmEngine } from '../engine';
 import PluginBpmServer from '../plugin';
 
-// The process designer on the server (STORY-103): drafts in bpmModels, «Check the model» and «Deploy a new
+// The process designer on the server (STORY-103): drafts in bpmDesigns, «Check the model» and «Deploy a new
 // version» with the snippet pm.bpm.deploy, against a stand-in engine.
 
 const errorOf = (res) => res.body.errors?.[0]?.message as string;
@@ -107,13 +107,13 @@ describe('bpm process designer', () => {
 
   it('saves a draft with its diagram and never sends it to the engine', async () => {
     const agent = await root();
-    const res = await agent.resource('bpmModels').create({ values: { xml: simpleModel(), status: 'deployed' } });
+    const res = await agent.resource('bpmDesigns').create({ values: { xml: simpleModel(), status: 'deployed' } });
     expect(res.status).toBe(200);
     expect(res.body.data).toMatchObject({ processId: 'leave_request', title: 'درخواست مرخصی', status: 'draft' });
     expect(res.body.data.version).toBeFalsy();
     expect(deployed).toEqual([]);
 
-    const changed = await agent.resource('bpmModels').update({
+    const changed = await agent.resource('bpmDesigns').update({
       filterByTk: res.body.data.id,
       values: { xml: simpleModel({ name: 'مرخصی' }), title: ' مرخصی ' },
     });
@@ -129,19 +129,19 @@ describe('bpm process designer', () => {
       ],
       [{ xml: simpleModel() }, 'There is a model of the process leave_request already'],
     ] as const) {
-      const refused = await agent.resource('bpmModels').create({ values });
+      const refused = await agent.resource('bpmDesigns').create({ values });
       expect(refused.status).toBe(400);
       expect(errorOf(refused)).toBe(message);
     }
-    expect(await app.db.getRepository('bpmModels').count()).toBe(1);
+    expect(await app.db.getRepository('bpmDesigns').count()).toBe(1);
   });
 
   it('checks a model with bpmnlint and the rules of the plugin, by step name', async () => {
     const agent = await root();
-    const ok = await agent.resource('bpmModels').validate({ values: { xml: simpleModel() } });
+    const ok = await agent.resource('bpmDesigns').validate({ values: { xml: simpleModel() } });
     expect(ok.body.data).toEqual({ findings: [], errors: 0 });
 
-    const bare = await agent.resource('bpmModels').validate({ values: { xml: simpleModel({ task: '' }) } });
+    const bare = await agent.resource('bpmDesigns').validate({ values: { xml: simpleModel({ task: '' }) } });
     expect(bare.body.data.errors).toBe(2);
     expect(bare.body.data.findings).toEqual([
       expect.objectContaining({
@@ -159,7 +159,7 @@ describe('bpm process designer', () => {
     ]);
 
     // «درخواست خرید»: two gateways without a default flow, and service tasks with no workflow yet.
-    const { body } = await agent.resource('bpmModels').validate({ values: { xml: PURCHASE } });
+    const { body } = await agent.resource('bpmDesigns').validate({ values: { xml: PURCHASE } });
     const rules = (rule: string) => body.data.findings.filter((f) => f.rule === rule).map((f) => f.name);
     expect(rules('bpm/gateway-default')).toEqual(['تأیید شد؟', 'تأیید شد؟']);
     expect(rules('bpm/service-task-workflow')).toEqual(['ثبت سفارش', 'ثبت رد', 'ثبت لغو']);
@@ -175,24 +175,24 @@ describe('bpm process designer', () => {
         values: { title: topic, type: 'bpm-service-task', enabled: true, sync: true, config: { topic } },
       });
     }
-    const after = await agent.resource('bpmModels').validate({ values: { xml: PURCHASE } });
+    const after = await agent.resource('bpmDesigns').validate({ values: { xml: PURCHASE } });
     expect(after.body.data.errors).toBe(2);
   });
 
   it('deploys only with the snippet «Deploy processes», as <processId>.bpmn, and logs who did it', async () => {
     const { agent: designer } = await withRole('designer', ['pm.bpm']);
     const { user: owner, agent: deployer } = await withRole('process_owner', ['pm.bpm', 'pm.bpm.deploy']);
-    const created = await designer.resource('bpmModels').create({ values: { xml: simpleModel() } });
+    const created = await designer.resource('bpmDesigns').create({ values: { xml: simpleModel() } });
     expect(created.status).toBe(200);
     const { id } = created.body.data;
 
-    expect((await designer.resource('bpmModels').deploy({ filterByTk: id })).status).toBe(403);
+    expect((await designer.resource('bpmDesigns').deploy({ filterByTk: id })).status).toBe(403);
     expect((await designer.resource('bpm').deploy({ values: { name: 'x.bpmn', content: simpleModel() } })).status).toBe(
       403,
     );
     expect(deployed).toEqual([]);
 
-    const res = await deployer.resource('bpmModels').deploy({ filterByTk: id });
+    const res = await deployer.resource('bpmDesigns').deploy({ filterByTk: id });
     expect(res.status).toBe(200);
     expect(res.body.data).toMatchObject({ status: 'deployed', version: 1, deploymentId: 'd-1' });
     expect(res.body.data.deployedBy).toMatchObject({ id: owner.get('id') });
@@ -208,6 +208,10 @@ describe('bpm process designer', () => {
       processKey: 'leave_request',
       detail: { file: 'leave_request.bpmn', modelId: id, deploymentId: 'd-1', processes: ['leave_request:1'] },
     });
+    // The file is kept with the deployed models, for the ERP modules (STORY-106).
+    const kept = await app.db.getRepository('bpmModels').findOne({ filter: { name: 'leave_request.bpmn' } });
+    expect(kept.toJSON()).toMatchObject({ kind: 'bpmn', processKeys: ['leave_request'], deploymentId: 'd-1' });
+    expect(kept.get('versions')).toEqual({ leave_request: 1 });
     // The process is in the process list once.
     const processes = async () =>
       (await app.db.getRepository('bpmProcesses').find({ filter: { builder: 'camunda' } })).map((r) => r.toJSON());
@@ -216,24 +220,24 @@ describe('bpm process designer', () => {
     ]);
 
     // A changed draft is a draft again; its next deployment is a new version. Its process ID stays.
-    await designer.resource('bpmModels').update({ filterByTk: id, values: { xml: simpleModel({ name: 'مرخصی' }) } });
-    expect((await app.db.getRepository('bpmModels').findOne({ filterByTk: id })).get('status')).toBe('draft');
-    const again = await deployer.resource('bpmModels').deploy({ filterByTk: id });
+    await designer.resource('bpmDesigns').update({ filterByTk: id, values: { xml: simpleModel({ name: 'مرخصی' }) } });
+    expect((await app.db.getRepository('bpmDesigns').findOne({ filterByTk: id })).get('status')).toBe('draft');
+    const again = await deployer.resource('bpmDesigns').deploy({ filterByTk: id });
     expect(again.body.data).toMatchObject({ status: 'deployed', version: 2 });
     expect(await processes()).toHaveLength(1);
     const renamed = await designer
-      .resource('bpmModels')
+      .resource('bpmDesigns')
       .update({ filterByTk: id, values: { xml: simpleModel({ id: 'leave' }) } });
     expect(errorOf(renamed)).toBe('The process ID of a deployed model cannot change');
     // The plugin keeps the deployment fields.
-    await designer.resource('bpmModels').update({ filterByTk: id, values: { version: 9, status: 'draft' } });
-    expect((await app.db.getRepository('bpmModels').findOne({ filterByTk: id })).get('version')).toBe(2);
+    await designer.resource('bpmDesigns').update({ filterByTk: id, values: { version: 9, status: 'draft' } });
+    expect((await app.db.getRepository('bpmDesigns').findOne({ filterByTk: id })).get('version')).toBe(2);
   });
 
   it('keeps a model with errors from the engine', async () => {
     const agent = await root();
-    const { id } = (await agent.resource('bpmModels').create({ values: { xml: simpleModel({ task: '' }) } })).body.data;
-    const res = await agent.resource('bpmModels').deploy({ filterByTk: id });
+    const { id } = (await agent.resource('bpmDesigns').create({ values: { xml: simpleModel({ task: '' }) } })).body.data;
+    const res = await agent.resource('bpmDesigns').deploy({ filterByTk: id });
     expect(res.status).toBe(400);
     expect(errorOf(res)).toBe('The model has 2 errors; fix them before deploying it');
     expect(deployed).toEqual([]);

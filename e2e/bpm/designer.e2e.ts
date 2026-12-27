@@ -74,9 +74,9 @@ test('a BPMN process is drawn in Persian, checked and deployed as <processId>.bp
 
   await page.getByRole('button', { name: 'ذخیره‌ی پیش‌نویس' }).click();
   await expect(page.getByText('پیش‌نویس ذخیره شد')).toBeVisible();
-  const [draft] = await api.call(`bpmModels:list?${query({ processId: PROCESS_ID })}`);
+  const [draft] = await api.call(`bpmDesigns:list?${query({ processId: PROCESS_ID })}`);
   expect(draft).toMatchObject({ status: 'draft', title: 'درخواست مرخصی آزمایشی' });
-  cleanup.push(() => api.call(`bpmModels:destroy?filterByTk=${draft.id}`));
+  cleanup.push(() => api.call(`bpmDesigns:destroy?filterByTk=${draft.id}`));
 
   // The user task of the template has no role yet: an error by the step's name, and no deployment.
   const deploy = page.getByRole('button', { name: 'استقرار نسخه‌ی تازه' });
@@ -106,7 +106,7 @@ test('a BPMN process is drawn in Persian, checked and deployed as <processId>.bp
     page.getByText('به‌صورت نسخه‌ی 1 مستقر شد').or(page.getByText('به‌صورت نسخه‌ی ۱ مستقر شد')),
   ).toBeVisible();
 
-  const [deployed] = await api.call(`bpmModels:list?${query({ processId: PROCESS_ID })}`);
+  const [deployed] = await api.call(`bpmDesigns:list?${query({ processId: PROCESS_ID })}`);
   expect(deployed).toMatchObject({ status: 'deployed', version: 1 });
   const processes = await api.call('bpm:processes');
   expect(processes).toEqual(expect.arrayContaining([expect.objectContaining({ key: PROCESS_ID, version: 1 })]));
@@ -126,11 +126,11 @@ test('a BPMN process is drawn in Persian, checked and deployed as <processId>.bp
 
 test('«درخواست خرید» opens with its Persian labels and the errors of its gateways', async ({ page }, testInfo) => {
   // The model of the purchase request, once: a draft left by an earlier run goes first.
-  for (const old of await api.call(`bpmModels:list?${query({ processId: 'purchase_request' })}`)) {
-    await api.call(`bpmModels:destroy?filterByTk=${old.id}`);
+  for (const old of await api.call(`bpmDesigns:list?${query({ processId: 'purchase_request' })}`)) {
+    await api.call(`bpmDesigns:destroy?filterByTk=${old.id}`);
   }
-  const draft = await api.call('bpmModels:create', { xml: PURCHASE, title: `درخواست خرید ${run}` });
-  cleanup.push(() => api.call(`bpmModels:destroy?filterByTk=${draft.id}`));
+  const draft = await api.call('bpmDesigns:create', { xml: PURCHASE, title: `درخواست خرید ${run}` });
+  cleanup.push(() => api.call(`bpmDesigns:destroy?filterByTk=${draft.id}`));
   await openAs(page, 'fa-IR', PAGE);
   await page.getByText(`درخواست خرید ${run}`).click();
   const canvas = page.getByTestId('bpmn-canvas');
@@ -164,7 +164,7 @@ test('without the snippet «Deploy processes» there is no deploy button and the
   cleanup.push(() => api.call(`roles:destroy?filterByTk=${role}`));
   const user = await api.call('users:create', { ...DESIGNER, roles: [role] });
   cleanup.push(() => api.call(`users:destroy?filterByTk=${user.id}`));
-  const [model] = await api.call(`bpmModels:list?${query({ processId: PROCESS_ID })}`);
+  const [model] = await api.call(`bpmDesigns:list?${query({ processId: PROCESS_ID })}`);
 
   const request = await playwright.request.newContext({ baseURL });
   const signIn = await request.post('/api/auth:signIn', {
@@ -172,7 +172,7 @@ test('without the snippet «Deploy processes» there is no deploy button and the
     data: { account: DESIGNER.email, password: DESIGNER.password },
   });
   const { token } = (await signIn.json()).data;
-  const refused = await request.post(`/api/bpmModels:deploy?filterByTk=${model.id}`, {
+  const refused = await request.post(`/api/bpmDesigns:deploy?filterByTk=${model.id}`, {
     headers: { Authorization: `Bearer ${token}`, 'X-Role': role },
   });
   expect(refused.status()).toBe(403);

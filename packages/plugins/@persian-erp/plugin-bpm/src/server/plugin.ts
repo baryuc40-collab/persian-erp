@@ -1,12 +1,14 @@
 import type { Context, Next } from '@nocobase/actions';
 import { Plugin } from '@nocobase/server';
 import { randomUUID, timingSafeEqual } from 'crypto';
+import type { Transaction } from 'sequelize';
 import bpmAlertRulesCollection from './bpm-alert-rules-collection';
 import bpmAlertsCollection from './bpm-alerts-collection';
 import bpmCalendarsCollection from './bpm-calendars-collection';
 import bpmEventsCollection from './bpm-events-collection';
 import bpmHolidaysCollection from './bpm-holidays-collection';
 import bpmInstancesCollection from './bpm-instances-collection';
+import bpmDesignsCollection from './bpm-designs-collection';
 import bpmModelsCollection from './bpm-models-collection';
 import bpmOutboxCollection from './bpm-outbox-collection';
 import bpmProcessesCollection from './bpm-processes-collection';
@@ -14,11 +16,13 @@ import bpmSettingsCollection from './bpm-settings-collection';
 import { DEFAULT_WEEK, isDateOnly, parseDuration, parseTimeOfDay, timeZoneName } from './calendar';
 import { Camunda8Engine } from './camunda8';
 import { BpmDeadlines, CALENDARS_COLLECTION, HOLIDAYS_COLLECTION } from './deadlines';
-import { BpmDesigner, DEPLOY_SNIPPET, MAX_MODEL_BYTES, MODELS_COLLECTION } from './designer';
+import { BpmDesigner, DEPLOY_SNIPPET, DESIGNS_COLLECTION } from './designer';
 import { BpmEngine, BpmEngineError, EngineKind, ENGINES } from './engine';
 import { BpmEvents, EventFields, EVENTS_COLLECTION, TrackOptions } from './events';
 import { EngineSettings } from './http';
 import { MESSAGE_INSTRUCTION, SendMessageInstruction } from './message-instruction';
+import { BpmModels, isDeployable, isFormName, isModelName, MAX_MODEL_BYTES, ModelFile, MODELS_COLLECTION } from './models';
+import { BpmModuleProcesses } from './module-processes';
 import { ALERT_RULES_COLLECTION, ALERTS_COLLECTION, BpmMonitor } from './monitor';
 import { OperatonEngine } from './operaton';
 import { BpmOutbox, OUTBOX_COLLECTION } from './outbox';
@@ -49,17 +53,20 @@ const API_ACTIONS: Record<string, string[]> = {
   // One rule for each kind of alert, made by the plugin; an administrator changes them.
   [ALERT_RULES_COLLECTION]: [...READ_ACTIONS, 'update'],
   // Drafts of the process designer (STORY-103); «deploy» needs the snippet pm.bpm.deploy.
-  [MODELS_COLLECTION]: [...READ_ACTIONS, 'create', 'update', 'destroy', 'validate', 'deploy'],
+  [DESIGNS_COLLECTION]: [...READ_ACTIONS, 'create', 'update', 'destroy', 'validate', 'deploy'],
+  // The files of each deployment, kept by the plugin (STORY-106).
+  [MODELS_COLLECTION]: READ_ACTIONS,
 };
 // Of these, the snippet pm.bpm leaves out what needs another one.
-const DEPLOY_ACTIONS: Record<string, string[]> = { [MODELS_COLLECTION]: ['deploy'] };
+const DEPLOY_ACTIONS: Record<string, string[]> = { [DESIGNS_COLLECTION]: ['deploy'] };
 const READ_ONLY_MESSAGES: Record<string, string> = {
   [EVENTS_COLLECTION]: 'The connection log is read-only',
   [OUTBOX_COLLECTION]: 'An outbox item can only be sent again or put aside',
   [INSTANCES_COLLECTION]: 'The process instances are kept by the plugin and are read-only',
   [ALERTS_COLLECTION]: 'The alerts are kept by the monitor and are read-only',
   [ALERT_RULES_COLLECTION]: 'There is one alert rule for each kind; a rule can only be changed',
-  [MODELS_COLLECTION]: 'A process model is saved, checked and deployed in the process designer',
+  [DESIGNS_COLLECTION]: 'A process model is saved, checked and deployed in the process designer',
+  [MODELS_COLLECTION]: 'The deployed models are kept by the plugin and are read-only',
 };
 // «Try again» of an incident gives the service task this many tries at most.
 const MAX_RETRIES = 10;
@@ -70,16 +77,6 @@ export interface BpmConnection extends EngineSettings {
 
 const engineOf = (value: unknown): EngineKind | null =>
   ENGINES.includes(value as EngineKind) ? (value as EngineKind) : null;
-
-/** A Camunda form (form-js schema): a JSON object with a list of components. */
-function isFormSchema(text: string) {
-  try {
-    const schema = JSON.parse(text);
-    return !!schema && typeof schema === 'object' && Array.isArray(schema.components);
-  } catch {
-    return false;
-  }
-}
 
 export class PluginBpmServer extends Plugin {
   /** Builds the engine of the saved settings; another adapter can take its place in tests. */
@@ -115,8 +112,14 @@ export class PluginBpmServer extends Plugin {
   /** The deadlines of tasks on the working calendars and holidays, bpmCalendars and bpmHolidays (STORY-102). */
   deadlines = new BpmDeadlines(this);
 
-  /** The BPMN models of the process designer, bpmModels, and their deployment (STORY-103). */
+  /** The BPMN models of the process designer, bpmDesigns, and their deployment (STORY-103). */
   designer = new BpmDesigner(this);
+
+  /** The model and form files deployed from this install, bpmModels (STORY-106). */
+  models = new BpmModels(this);
+
+  /** The processes of ERP modules, for plugin-modules to export, import, upgrade and remove (STORY-106). */
+  moduleProcesses = new BpmModuleProcesses(this);
 
   async beforeLoad() {
     this.db.collection(bpmSettingsCollection);
@@ -129,6 +132,7 @@ export class PluginBpmServer extends Plugin {
     this.db.collection(bpmAlertRulesCollection);
     this.db.collection(bpmAlertsCollection);
     this.db.collection(bpmModelsCollection);
+    this.db.collection(bpmDesignsCollection);
     this.app.acl.registerSnippet({
       name: BPM_SNIPPET,
       actions: [
@@ -246,7 +250,7 @@ export class PluginBpmServer extends Plugin {
           await this.checkHoliday(ctx);
         }
         if (resourceName === ALERT_RULES_COLLECTION && actionName === 'update') this.checkAlertRule(ctx);
-        if (resourceName === MODELS_COLLECTION && ['create', 'update'].includes(actionName)) {
+        if (resourceName === DESIGNS_COLLECTION && ['create', 'update'].includes(actionName)) {
           await this.designer.checkModel(ctx);
         }
         await next();
@@ -257,8 +261,8 @@ export class PluginBpmServer extends Plugin {
       [`${OUTBOX_COLLECTION}:resend`]: (ctx: Context, next: Next) => this.outboxAction(ctx, next, 'resend'),
       [`${OUTBOX_COLLECTION}:discard`]: (ctx: Context, next: Next) => this.outboxAction(ctx, next, 'discard'),
       [`${INSTANCES_COLLECTION}:refresh`]: (ctx: Context, next: Next) => this.refreshInstanceAction(ctx, next),
-      [`${MODELS_COLLECTION}:validate`]: (ctx: Context, next: Next) => this.designer.validateAction(ctx, next),
-      [`${MODELS_COLLECTION}:deploy`]: (ctx: Context, next: Next) => this.designer.deployAction(ctx, next),
+      [`${DESIGNS_COLLECTION}:validate`]: (ctx: Context, next: Next) => this.designer.validateAction(ctx, next),
+      [`${DESIGNS_COLLECTION}:deploy`]: (ctx: Context, next: Next) => this.designer.deployAction(ctx, next),
     });
 
     // Not a collection, so the resource is defined here with its actions.
@@ -645,36 +649,68 @@ export class PluginBpmServer extends Plugin {
 
   /**
    * Deploys a .bpmn file, or a .form file of a Camunda form that user tasks link to (Camunda 8 only), given as text:
-   * values {name, content}. The file name stays the same across versions, so the same file again makes no new one.
+   * values {name, content}; or several of them as one deployment: values {files: [{name, content}]}. The file name
+   * stays the same across versions, so the same file again makes no new one. The files are kept in bpmModels, so an
+   * ERP module can carry them (STORY-106).
    */
   async deployAction(ctx: Context, next: Next) {
-    const { name, content } = ctx.action.params.values || {};
-    const fileName = typeof name === 'string' ? name.trim() : '';
-    const text = typeof content === 'string' ? content : '';
-    const isModel = /\.bpmn$/i.test(fileName) && text.includes('definitions');
-    const isForm = /\.form$/i.test(fileName) && isFormSchema(text);
-    if (!isModel && !isForm) ctx.throw(400, this.tr(ctx, 'This is not a BPMN or form file'));
-    if (Buffer.byteLength(text) > MAX_MODEL_BYTES) ctx.throw(400, this.tr(ctx, 'The BPMN file is too large'));
-    if (isForm && (await this.settings()).engine !== 'camunda8') {
+    const values = ctx.action.params.values || {};
+    const given: unknown[] = Array.isArray(values.files) ? values.files : [{ name: values.name, content: values.content }];
+    const files: ModelFile[] = given.map((file) => {
+      const { name, content } = (file || {}) as Record<string, unknown>;
+      return { name: typeof name === 'string' ? name.trim() : '', content: typeof content === 'string' ? content : '' };
+    });
+    if (!files.length || files.some((file) => !isDeployable(file))) {
+      ctx.throw(400, this.tr(ctx, 'This is not a BPMN or form file'));
+    }
+    if (files.some((file) => Buffer.byteLength(file.content) > MAX_MODEL_BYTES)) {
+      ctx.throw(400, this.tr(ctx, 'The BPMN file is too large'));
+    }
+    if (files.some((file) => isFormName(file.name)) && (await this.settings()).engine !== 'camunda8') {
       ctx.throw(400, this.tr(ctx, 'Only Camunda 8 takes form files'));
     }
-    ctx.body = await this.withEngine(
+    const deployment = await this.withEngine(
       ctx,
       'deploy',
-      (engine) => engine.deploy(fileName.replace(/\.(bpmn|form)$/i, ''), [{ name: fileName, content: text }]),
-      { detail: { file: fileName } },
-      {
-        after: (deployment) => ({
-          processKey: deployment.processes.length === 1 ? deployment.processes[0].key : null,
-          detail: {
-            deploymentId: deployment.id,
-            processes: deployment.processes.map((process) => `${process.key}:${process.version}`),
-          },
-        }),
-      },
+      (engine) => engine.deploy(deploymentName(files), files),
+      { detail: { file: files.map((file) => file.name).join(', ') } },
+      { after: deployedFields },
     );
+    await this.models.record(files, deployment);
+    ctx.body = deployment;
     await next();
   }
+
+  /**
+   * Deploys the files of a process for work no request started, such as the import of an ERP module: logged in
+   * bpmEvents and kept in bpmModels, inside the transaction when there is one (STORY-106).
+   */
+  async deployFiles(files: ModelFile[], options: { transaction?: Transaction; userId?: unknown } = {}) {
+    const engine = await this.getEngine();
+    const deployment = await this.events.track(
+      'deploy',
+      {
+        userId: (options.userId as string) ?? null,
+        detail: { file: files.map((file) => file.name).join(', ') },
+      },
+      () => engine.deploy(deploymentName(files), files),
+      { after: deployedFields },
+    );
+    await this.models.record(files, deployment, { transaction: options.transaction });
+    return deployment;
+  }
 }
+
+/** A deployment is named by its model, or its first file, without the extension. */
+const deploymentName = (files: ModelFile[]) =>
+  (files.find((file) => isModelName(file.name)) || files[0]).name.replace(/\.(bpmn|form)$/i, '');
+
+const deployedFields = (deployment: { id: string; processes: { key: string; version: number }[] }) => ({
+  processKey: deployment.processes.length === 1 ? deployment.processes[0].key : null,
+  detail: {
+    deploymentId: deployment.id,
+    processes: deployment.processes.map((process) => `${process.key}:${process.version}`),
+  },
+});
 
 export default PluginBpmServer;

@@ -63,7 +63,7 @@ const stubApi = (snippets: string[], more: (config: any) => unknown = () => unde
       const answer = more(config);
       if (answer !== undefined) return { data: { data: answer } };
       if (config.url === 'roles:check') return { data: { data: { snippets, allowAll: false } } };
-      if (config.url === 'bpmModels:list') return { data: { data: [] } };
+      if (config.url === 'bpmDesigns:list') return { data: { data: [] } };
       return { data: { data: {} } };
     }),
   } as DesignerApi & { request: ReturnType<typeof vi.fn> });
@@ -116,11 +116,11 @@ describe('process designer page', () => {
       { id: 'task', name: 'تأیید', rule: 'bpm/user-task-assignee', category: 'error', message: 'No assignee' },
     ];
     const api = stubApi(['pm.bpm', 'pm.bpm.deploy'], ({ url, data }) => {
-      if (url === 'bpmModels:create') return { id: 3, processId: 'leave_request', title: data.title, status: 'draft' };
-      if (url === 'bpmModels:update')
+      if (url === 'bpmDesigns:create') return { id: 3, processId: 'leave_request', title: data.title, status: 'draft' };
+      if (url === 'bpmDesigns:update')
         return [{ id: 3, processId: 'leave_request', title: data.title, status: 'draft' }];
-      if (url === 'bpmModels:validate') return { findings, errors: findings.length };
-      if (url === 'bpmModels:deploy') return { id: 3, status: 'deployed', version: 1 };
+      if (url === 'bpmDesigns:validate') return { findings, errors: findings.length };
+      if (url === 'bpmDesigns:deploy') return { id: 3, status: 'deployed', version: 1 };
       return undefined;
     });
     renderPage(api);
@@ -139,8 +139,8 @@ describe('process designer page', () => {
     await waitFor(() => expect(deploy()).toBeTruthy());
     expect(deploy().disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
-    await waitFor(() => expect(calls(api, 'bpmModels:create')).toHaveLength(1));
-    const saved = calls(api, 'bpmModels:create')[0].data;
+    await waitFor(() => expect(calls(api, 'bpmDesigns:create')).toHaveLength(1));
+    const saved = calls(api, 'bpmDesigns:create')[0].data;
     expect(saved.title).toBe('درخواست مرخصی');
     expect(saved.xml).toContain('<bpmn:process id="leave_request" name="درخواست مرخصی" isExecutable="true">');
     expect(saved.xml).toContain('<zeebe:userTask />');
@@ -158,7 +158,7 @@ describe('process designer page', () => {
     await waitFor(() => expect(deploy().disabled).toBe(false));
     fireEvent.click(deploy());
     await waitFor(() =>
-      expect(calls(api, 'bpmModels:deploy')).toEqual([expect.objectContaining({ params: { filterByTk: 3 } })]),
+      expect(calls(api, 'bpmDesigns:deploy')).toEqual([expect.objectContaining({ params: { filterByTk: 3 } })]),
     );
     expect(await screen.findByText('Deployed, version {{version}}')).toBeTruthy();
 
@@ -171,7 +171,7 @@ describe('process designer page', () => {
 
   it('shows no deploy button without the snippet «Deploy processes»', async () => {
     const api = stubApi(['pm.bpm'], ({ url, params }) =>
-      url === 'bpmModels:list'
+      url === 'bpmDesigns:list'
         ? [
             {
               id: 1,
@@ -182,7 +182,7 @@ describe('process designer page', () => {
               deployedAt: null,
             },
           ]
-        : url === 'bpmModels:get' && params.filterByTk === 1
+        : url === 'bpmDesigns:get' && params.filterByTk === 1
         ? { id: 1, processId: 'purchase_request', title: 'درخواست خرید', status: 'draft', version: null, xml: '<x/>' }
         : undefined,
     );

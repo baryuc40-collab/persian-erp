@@ -110,7 +110,7 @@ export const ProcessDesignerPage = ({ api }: { api: DesignerApi }) => {
   const load = useCallback(async () => {
     try {
       const { data } = await api.request({
-        url: 'bpmModels:list',
+        url: 'bpmDesigns:list',
         params: {
           paginate: false,
           sort: ['title'],
@@ -138,7 +138,7 @@ export const ProcessDesignerPage = ({ api }: { api: DesignerApi }) => {
 
   const open = async (id: number) => {
     try {
-      const { data } = await api.request({ url: 'bpmModels:get', params: { filterByTk: id } });
+      const { data } = await api.request({ url: 'bpmDesigns:get', params: { filterByTk: id } });
       const row: ModelRow = data?.data;
       setOpened({ ...row, xml: row.xml || '' });
     } catch (error) {
@@ -193,7 +193,7 @@ export const ProcessDesignerPage = ({ api }: { api: DesignerApi }) => {
   // «Open a BPMN file»: a file from Camunda Modeler or another install becomes a draft.
   const importFile = async (file: File) => {
     try {
-      const { data } = await api.request({ url: 'bpmModels:create', method: 'post', data: { xml: await file.text() } });
+      const { data } = await api.request({ url: 'bpmDesigns:create', method: 'post', data: { xml: await file.text() } });
       message.success(t('The file is saved as a draft'));
       await load();
       await open(data.data.id);
@@ -432,9 +432,9 @@ const ModelEditor = ({
       const values = { xml: await editor.current.getXml(), title };
       const { data } =
         model.id === null
-          ? await api.request({ url: 'bpmModels:create', method: 'post', data: values })
+          ? await api.request({ url: 'bpmDesigns:create', method: 'post', data: values })
           : await api.request({
-              url: 'bpmModels:update',
+              url: 'bpmDesigns:update',
               method: 'post',
               params: { filterByTk: model.id },
               data: values,
@@ -456,7 +456,7 @@ const ModelEditor = ({
     setBusy('check');
     try {
       const { data } = await api.request({
-        url: 'bpmModels:validate',
+        url: 'bpmDesigns:validate',
         method: 'post',
         data: { xml: await editor.current.getXml() },
       });
@@ -474,7 +474,7 @@ const ModelEditor = ({
   const deploy = async () => {
     setBusy('deploy');
     try {
-      const { data } = await api.request({ url: 'bpmModels:deploy', method: 'post', params: { filterByTk: model.id } });
+      const { data } = await api.request({ url: 'bpmDesigns:deploy', method: 'post', params: { filterByTk: model.id } });
       const row = data?.data;
       onSaved({ status: row.status, version: row.version });
       message.success(t('Deployed as version {{version}}', { version: row.version }));
