@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Builds the «درخواست خرید» module (STORY-107, on the BPMN proof of concept of STORY-083) on a fresh install with
+// Builds the «درخواست خرید» module (STORY-107 and STORY-108, on the BPMN proof of concept of STORY-083) on a fresh install with
 // plugin-bpm, through the same HTTP actions the NocoBase UI uses, then exports it with erpModules:export. The process
-// itself is the model bpmn/purchase-request.bpmn with its forms bpmn/purchase-approve.form and
-// bpmn/purchase-approve-finance.form (Camunda 8) or bpmn/operaton/purchase-request.bpmn (Operaton), deployed in
+// itself is the model bpmn/purchase-request.bpmn with its forms bpmn/purchase-approve.form,
+// bpmn/purchase-approve-finance.form, bpmn/purchase-receive.form and bpmn/purchase-followup.form (Camunda 8) or
+// bpmn/operaton/purchase-request.bpmn (Operaton), deployed in
 // Settings > BPMN engine; the module holds the data, pages, workflows and roles.
 // The module file is never written by hand; to change the module, change this script and run it again.
 //
@@ -20,6 +21,8 @@ const KEY = 'purchase';
 const COLLECTION = `${KEY}_requests`;
 // Requests at or above this amount (rials) also need «تأیید مالی» after the manager approves.
 const FINANCE_THRESHOLD_RIAL = 500000000; // 50,000,000 toman
+// The in-app channel plugin-modules makes on every install, which the reminders go through.
+const CHANNEL = 'erp_in_app';
 let token;
 
 async function call(action, body, { text = false } = {}) {
@@ -47,7 +50,8 @@ const SYSTEM_FIELDS = [
 // The status is written by the workflows of the process, never by a person, so its values are fixed here.
 const STATUSES = [
   { value: 'pending', label: 'در انتظار تأیید', color: 'orange' },
-  { value: 'ordered', label: 'سفارش داده شد', color: 'green' },
+  { value: 'ordered', label: 'سفارش داده شد', color: 'blue' },
+  { value: 'received', label: 'تحویل‌شده', color: 'green' },
   { value: 'rejected', label: 'ردشده', color: 'red' },
   { value: 'canceled', label: 'لغوشده', color: 'default' },
 ];
@@ -239,6 +243,7 @@ async function workflow(values, node) {
   for (const [topic, status, title, description] of [
     ['place-order', 'ordered', 'ثبت سفارش خرید', 'وقتی مدیر خرید (یا پس از آن مدیر مالی) درخواست را تأیید کند، کار سرویس «ثبت سفارش» فرایند وضعیت درخواست را «سفارش داده شد» می‌کند.'],
     ['reject-request', 'rejected', 'ثبت رد درخواست خرید', 'وقتی مدیر خرید یا مدیر مالی درخواست را رد کند، کار سرویس «ثبت رد» فرایند وضعیت درخواست را «ردشده» می‌کند.'],
+    ['purchase-received', 'received', 'ثبت تحویل کالا', 'وقتی انباردار تأیید کند که کالا کامل و سالم تحویل شد، کار سرویس «ثبت تحویل» فرایند وضعیت درخواست را «تحویل‌شده» می‌کند.'],
     ['cancel-request', 'canceled', 'ثبت لغو درخواست خرید', 'وقتی درخواست‌دهنده پیش از تصمیم مدیر یا مدیر مالی درخواست را لغو کند، کار سرویس «ثبت لغو» فرایند وضعیت درخواست را «لغوشده» می‌کند.'],
   ]) {
     await workflow(
@@ -246,6 +251,47 @@ async function workflow(values, node) {
       { type: 'update', title: 'وضعیت درخواست', config: { collection: COLLECTION, params: { filter: { id: '{{$context.recordId}}' }, values: { status } } } },
     );
   }
+  // A reminder: «تأیید مدیر» or «تأیید مالی» has been open for two days. The timer of the model leaves the task open and
+  // runs the service task «یادآوری به تأییدکننده», whose process variable reminderFor says which of the two it is; this
+  // workflow tells every user of that task's role (its candidate group) in an in-app message.
+  const remindWorkflow = await call('workflows:create', {
+    title: 'یادآوری درخواست خرید معطل',
+    description: 'وقتی «تأیید مدیر» یا «تأیید مالی» یک درخواست خرید دو روز باز بماند، کار سرویس «یادآوری به تأییدکننده» فرایند به همه‌ی کاربران نقش همان کار یک پیام درون‌برنامه‌ای می‌فرستد. کار باز می‌ماند.',
+    type: 'bpm-service-task',
+    enabled: true,
+    config: { topic: 'purchase-remind' },
+  });
+  const request = await call(`workflows/${remindWorkflow.id}/nodes:create`, {
+    type: 'query',
+    title: 'درخواست خرید',
+    config: { collection: COLLECTION, multiple: false, params: { filter: { id: '{{$context.recordId}}' } } },
+  });
+  const forManager = await call(`workflows/${remindWorkflow.id}/nodes:create`, {
+    type: 'condition',
+    title: 'یادآوری «تأیید مدیر» است؟',
+    upstreamId: request.id,
+    config: { rejectOnFalse: false, engine: 'basic', calculation: { group: { type: 'and', calculations: [{ calculator: 'equal', operands: ['{{$context.variables.reminderFor}}', 'approve'] }] } } },
+  });
+  for (const [branchIndex, role] of [
+    [1, `${KEY}_manager`],
+    [0, `${KEY}_finance`],
+  ]) {
+    // A reminder that fails to go out does not stop the process: the task is still open in the inbox.
+    await call(`workflows/${remindWorkflow.id}/nodes:create`, {
+      type: 'notification',
+      title: `یادآوری به ${role === `${KEY}_manager` ? 'مدیر خرید' : 'مدیر مالی'}`,
+      upstreamId: forManager.id,
+      branchIndex,
+      config: {
+        channelName: CHANNEL,
+        receivers: [{ filter: { 'roles.name': role } }],
+        title: 'یادآوری درخواست خرید',
+        content: `درخواست خرید «{{$jobsMapByNodeKey.${request.key}.title}}» منتظر تأیید شماست`,
+        ignoreFail: true,
+      },
+    });
+  }
+
   // The «لغو درخواست» button only stamps the time of the ask; while the request is still pending, this is what
   // actually tells the running process to take its cancellation path, by business key, the same way the start does.
   await workflow(
@@ -295,6 +341,8 @@ async function workflow(values, node) {
     { name: `${KEY}_manager`, title: 'مدیر خرید', actions: [{ name: 'view', fields: allFields }] },
     // The candidate group of «تأیید مالی»: the second approval, only for requests at or above the finance threshold.
     { name: `${KEY}_finance`, title: 'مدیر مالی', actions: [{ name: 'view', fields: allFields }] },
+    // The candidate group of «تأیید تحویل کالا» (STORY-108): confirms that an ordered request arrived whole.
+    { name: `${KEY}_storekeeper`, title: 'انباردار خرید', actions: [{ name: 'view', fields: allFields }] },
   ];
   for (const { name, title, actions } of ROLES) {
     await call('roles:create', { name, title, snippets: ['!pm', '!pm.*', '!ui.*'], allowNewMenu: false, allowConfigure: false });
@@ -310,8 +358,8 @@ async function workflow(values, node) {
   await call('erpModules:create', {
     key: KEY,
     title: 'درخواست خرید',
-    version: '2.0.0',
-    description: 'درخواست خرید در فرایند BPMN (اپیک ۰۱۶): تأیید مدیر، و برای درخواست‌های بالای سقف هم تأیید مالی؛ درخواست‌دهنده می‌تواند پیش از تصمیم لغو کند. به پلاگین موتور BPMN و استقرار مدل bpmn/purchase-request.bpmn و فرم‌های bpmn/purchase-approve.form و bpmn/purchase-approve-finance.form نیاز دارد (با Operaton، مدل bpmn/operaton/purchase-request.bpmn).',
+    version: '2.1.0',
+    description: 'درخواست خرید در فرایند BPMN (اپیک ۰۱۶): تأیید مدیر، و برای درخواست‌های بالای سقف هم تأیید مالی؛ درخواست‌دهنده می‌تواند پیش از تصمیم لغو کند. پس از سفارش، انباردار تحویل را تأیید می‌کند و تحویل ناقص یا معیوب به پیگیری مدیر خرید برمی‌گردد. تأییدی که دو روز معطل بماند، به تأییدکننده یادآوری می‌شود. به پلاگین موتور BPMN و استقرار مدل bpmn/purchase-request.bpmn و فرم‌های bpmn/purchase-approve.form، bpmn/purchase-approve-finance.form، bpmn/purchase-receive.form و bpmn/purchase-followup.form نیاز دارد (با Operaton، مدل bpmn/operaton/purchase-request.bpmn).',
     groupSchemaUid: group.schemaUid,
   });
   const exported = JSON.parse(await call(`erpModules:export?filterByTk=${KEY}`, undefined, { text: true }));
