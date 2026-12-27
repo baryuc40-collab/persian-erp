@@ -18,6 +18,17 @@
       <bpmn:messageEventDefinition messageRef="msgCancel" />
     </bpmn:boundaryEvent>
     <bpmn:sequenceFlow id="cancelFlow1" sourceRef="cancelBoundary1" targetRef="cancel" />
+    <bpmn:boundaryEvent id="remindBoundary1" cancelActivity="false" attachedToRef="approve">
+      <bpmn:timerEventDefinition><bpmn:timeDuration xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${execution.getVariable('reminderAfter') == null ? 'P2D' : execution.getVariable('reminderAfter')}</bpmn:timeDuration></bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="remindFlow1" sourceRef="remindBoundary1" targetRef="remind1" />
+    <bpmn:serviceTask id="remind1" name="یادآوری به تأییدکننده" operaton:type="external" operaton:topic="purchase-remind">
+      <bpmn:extensionElements>
+        <operaton:inputOutput><operaton:inputParameter name="reminderFor">approve</operaton:inputParameter></operaton:inputOutput>
+      </bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="remindDone1" sourceRef="remind1" targetRef="reminded1" />
+    <bpmn:endEvent id="reminded1" />
     <bpmn:sequenceFlow id="f2" sourceRef="approve" targetRef="gw" />
     <bpmn:exclusiveGateway id="gw" />
     <bpmn:sequenceFlow id="yes" sourceRef="gw" targetRef="gwFinance"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${approved}</bpmn:conditionExpression></bpmn:sequenceFlow>
@@ -39,12 +50,49 @@
       <bpmn:messageEventDefinition messageRef="msgCancel" />
     </bpmn:boundaryEvent>
     <bpmn:sequenceFlow id="cancelFlow2" sourceRef="cancelBoundary2" targetRef="cancel" />
+    <bpmn:boundaryEvent id="remindBoundary2" cancelActivity="false" attachedToRef="approveFinance">
+      <bpmn:timerEventDefinition><bpmn:timeDuration xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${execution.getVariable('reminderAfter') == null ? 'P2D' : execution.getVariable('reminderAfter')}</bpmn:timeDuration></bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="remindFlow2" sourceRef="remindBoundary2" targetRef="remind2" />
+    <bpmn:serviceTask id="remind2" name="یادآوری به تأییدکننده" operaton:type="external" operaton:topic="purchase-remind">
+      <bpmn:extensionElements>
+        <operaton:inputOutput><operaton:inputParameter name="reminderFor">approveFinance</operaton:inputParameter></operaton:inputOutput>
+      </bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="remindDone2" sourceRef="remind2" targetRef="reminded2" />
+    <bpmn:endEvent id="reminded2" />
     <bpmn:sequenceFlow id="f5" sourceRef="approveFinance" targetRef="gwFinanceDecision" />
     <bpmn:exclusiveGateway id="gwFinanceDecision" />
     <bpmn:sequenceFlow id="yes2" sourceRef="gwFinanceDecision" targetRef="order"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${approved}</bpmn:conditionExpression></bpmn:sequenceFlow>
     <bpmn:sequenceFlow id="no2" sourceRef="gwFinanceDecision" targetRef="reject"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${!approved}</bpmn:conditionExpression></bpmn:sequenceFlow>
     <bpmn:serviceTask id="order" name="ثبت سفارش" operaton:type="external" operaton:topic="place-order" />
-    <bpmn:sequenceFlow id="f3" sourceRef="order" targetRef="done" />
+    <bpmn:sequenceFlow id="f3" sourceRef="order" targetRef="receive" />
+    <bpmn:userTask id="receive" name="تأیید تحویل کالا" operaton:candidateGroups="purchase_storekeeper">
+      <bpmn:extensionElements>
+        <operaton:formData>
+          <operaton:formField id="received" label="کالا کامل و سالم تحویل شد؟" type="boolean">
+            <operaton:validation><operaton:constraint name="required" /></operaton:validation>
+          </operaton:formField>
+          <operaton:formField id="receiveNote" label="یادداشت انباردار (کسری، آسیب یا شماره‌ی رسید)" type="string" />
+        </operaton:formData>
+      </bpmn:extensionElements>
+    </bpmn:userTask>
+    <bpmn:sequenceFlow id="f7" sourceRef="receive" targetRef="gwReceive" />
+    <bpmn:exclusiveGateway id="gwReceive" default="notReceived" />
+    <bpmn:sequenceFlow id="isReceived" sourceRef="gwReceive" targetRef="markReceived"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${execution.getVariable('received') == true}</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="notReceived" sourceRef="gwReceive" targetRef="followup" />
+    <bpmn:userTask id="followup" name="پیگیری مغایرت با تأمین‌کننده" operaton:candidateGroups="purchase_manager">
+      <bpmn:extensionElements>
+        <operaton:formData>
+          <operaton:formField id="followupNote" label="نتیجه‌ی پیگیری با تأمین‌کننده" type="string">
+            <operaton:validation><operaton:constraint name="required" /></operaton:validation>
+          </operaton:formField>
+        </operaton:formData>
+      </bpmn:extensionElements>
+    </bpmn:userTask>
+    <bpmn:sequenceFlow id="f8" sourceRef="followup" targetRef="receive" />
+    <bpmn:serviceTask id="markReceived" name="ثبت تحویل" operaton:type="external" operaton:topic="purchase-received" />
+    <bpmn:sequenceFlow id="f9" sourceRef="markReceived" targetRef="done" />
     <bpmn:endEvent id="done" />
     <bpmn:serviceTask id="reject" name="ثبت رد" operaton:type="external" operaton:topic="reject-request" />
     <bpmn:sequenceFlow id="f4" sourceRef="reject" targetRef="rejected" />

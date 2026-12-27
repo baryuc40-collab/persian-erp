@@ -1,0 +1,20 @@
+{
+  "$schema": "https://unpkg.com/@bpmn-io/form-json-schema/resources/schema.json",
+  "id": "purchase-receive",
+  "type": "default",
+  "schemaVersion": 16,
+  "components": [
+    {
+      "type": "checkbox",
+      "key": "received",
+      "label": "کالا کامل و سالم تحویل شد؟",
+      "id": "received"
+    },
+    {
+      "type": "textarea",
+      "key": "receiveNote",
+      "label": "یادداشت انباردار (کسری، آسیب یا شماره‌ی رسید)",
+      "id": "receiveNote"
+    }
+  ]
+}
