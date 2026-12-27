@@ -3,11 +3,12 @@ import type Application from '@nocobase/server';
 import { buildModuleFile, ModuleRecords } from '../shared/build';
 import { summarizeModule } from '../shared/summary';
 import { exportModule, ModuleRow, readModuleRecords } from './exporter';
+import { problemsOf, processesOf } from './processes';
 
 type Row = Record<string, any>;
 
 export class ModuleRemoveError extends Error {
-  constructor(message: string, public values: Record<string, string> = {}) {
+  constructor(message: string, public values: Record<string, string | number> = {}) {
     super(message);
   }
 }
@@ -34,6 +35,14 @@ export interface RemovalPlan {
   roles: { name: string; title: string; users: number }[];
   /** Installed modules whose collections point at this one's; while there are any, it cannot be removed. */
   dependents: { key: string; title: string }[];
+  /**
+   * Its processes with their open instances (STORY-106), which the removal cancels with the reason «حذف ماژول»; and
+   * why the engine could not be asked, when the count comes from the instance table alone.
+   */
+  processes: { builder: string; key: string; title: string; open: number }[];
+  engineError?: string | null;
+  /** After a removal: how many open instances it canceled. */
+  canceled?: number;
 }
 
 /** The other installed modules whose export lists the module in requires.modules. */
@@ -54,7 +63,7 @@ async function dependentsOf(app: Application, key: string) {
 /** Reads a module the way an export does and counts the records its removal deletes. */
 export async function planRemoval(app: Application, row: ModuleRow) {
   const db = app.db;
-  const records = await readModuleRecords(app, row);
+  const records = await readModuleRecords(app, row, { lenient: true });
   const summary = summarizeModule(buildModuleFile(records));
   const plan: RemovalPlan = {
     key: row.key,
@@ -65,7 +74,17 @@ export async function planRemoval(app: Application, row: ModuleRow) {
     workflows: [],
     roles: [],
     dependents: await dependentsOf(app, row.key),
+    processes: [],
   };
+  const provider = processesOf(app);
+  if (provider) {
+    const open = await provider.openInstances(
+      row.key,
+      records.workflows.map((workflow) => workflow.key),
+    );
+    plan.processes = open.processes;
+    if (open.engineError) plan.engineError = open.engineError;
+  }
   for (const collection of records.collections) {
     const records = db.getCollection(collection.name) ? await db.getRepository(collection.name).count() : 0;
     plan.collections.push({ name: collection.name, title: collection.title, records });
@@ -98,6 +117,8 @@ async function removeRecords(app: Application, records: ModuleRecords, transacti
 
   // Every version of each workflow, as workflows:destroy does for a current version.
   const workflowKeys = records.workflows.map((workflow) => workflow.key);
+  // The rows of its processes; their instance rows stay for the reports (STORY-106).
+  await processesOf(app)?.remove(records.module.key, workflowKeys, transaction);
   if (workflowKeys.length) {
     await db.getRepository('workflows').destroy({ filter: { key: { $in: workflowKeys } }, transaction });
     if (has('workflowStats')) {
@@ -146,7 +167,7 @@ export async function removeModule(
   app: Application,
   row: ModuleRow,
   confirm: unknown,
-  options: { beforeCommit?: (transaction: Transaction) => Promise<void> } = {},
+  options: { beforeCommit?: (transaction: Transaction) => Promise<void>; userId?: unknown } = {},
 ) {
   if (confirm !== row.key) throw new ModuleRemoveError('Type the module key to confirm the deletion');
   const db = app.db;
@@ -155,6 +176,22 @@ export async function removeModule(
     throw new ModuleRemoveError('The module {{modules}} depends on this module; remove it first', {
       modules: plan.dependents.map((module) => module.key).join(', '),
     });
+  }
+  // Open instances first, as the engine cannot take a cancellation back; a failure stops here, with the module whole.
+  if (plan.processes.some((process) => process.open > 0)) {
+    try {
+      plan.canceled = (
+        await processesOf(app).cancelOpen(
+          row.key,
+          records.workflows.map((workflow) => workflow.key),
+          { userId: options.userId },
+        )
+      ).canceled;
+    } catch (error) {
+      const [problem] = problemsOf(error) || [];
+      if (problem) throw new ModuleRemoveError(problem.message, problem.values || {});
+      throw error;
+    }
   }
   const enabled = records.workflows.filter((workflow) => workflow.enabled).map((workflow) => workflow.id);
   const transaction = await db.sequelize.transaction();

@@ -277,6 +277,63 @@ function checkModule(file) {
       );
     }
   }
+  // M009: each process is whole: a NocoBase process runs a workflow of the module; a BPMN process carries the model that
+  // defines it and the forms the model links to; its start roles are the module's and its menu item is in the module.
+  const processes = list(file.bpmProcesses);
+  const workflowKeys = new Set(workflows.map((w) => w.key));
+  const roleNames = new Set(roles.map((r) => r.name));
+  const refs = new Set(routes.map(({ route }) => route.ref));
+  const seenProcesses = new Set();
+  for (const process of processes) {
+    const path = `bpmProcesses[${process && process.key}]`;
+    if (!process || !['nocobase', 'camunda'].includes(process.builder) || typeof process.key !== 'string' || !process.key) {
+      error('M009', path, 'the process needs the builder nocobase or camunda and a key');
+      continue;
+    }
+    const id = `${process.builder}:${process.key}`;
+    if (seenProcesses.has(id)) error('M009', path, `the process "${process.key}" is in the file twice`);
+    seenProcesses.add(id);
+    persianTitle(`${path}.title`, process.title, 'process');
+    if (process.builder === 'nocobase' && !workflowKeys.has(process.key)) {
+      error('M009', path, `the process runs the workflow "${process.key}", which is not in the module`);
+    }
+    if (process.builder === 'camunda') {
+      const files = list(process.model && process.model.files);
+      const bpmn = files.filter((f) => f && /\.bpmn$/i.test(f.name) && typeof f.content === 'string');
+      const defines = (xml) => [...xml.matchAll(/<(?:[\w-]+:)?process\b([^>]*)>/g)].some(([, attrs]) =>
+        new RegExp(`\\bid="${process.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`).test(attrs),
+      );
+      if (!bpmn.some((f) => defines(f.content))) {
+        error('M009', `${path}.model`, `the file has no BPMN model that defines the process "${process.key}"`);
+      }
+      const forms = new Map();
+      for (const f of files.filter((f) => f && /\.form$/i.test(f.name))) {
+        try {
+          forms.set(JSON.parse(f.content).id, f.name);
+        } catch (e) {
+          error('M009', `${path}.model.files[${f.name}]`, 'the form is not JSON');
+        }
+      }
+      for (const f of bpmn) {
+        for (const [, formId] of f.content.matchAll(/<(?:[\w-]+:)?formDefinition\b[^>]*\bformId="([^"]*)"/g)) {
+          if (!forms.has(formId)) {
+            error('M009', `${path}.model`, `the model links to the form "${formId}", which is not in the file`);
+          }
+        }
+      }
+    }
+    for (const role of list(process.startRoles)) {
+      if (!roleNames.has(role)) error('M009', `${path}.startRoles`, `"${role}" is not a role of the module`);
+    }
+    if (process.menu !== undefined && process.menu !== null && !refs.has(process.menu)) {
+      error('M009', `${path}.menu`, `"${process.menu}" is not a menu item of the module`);
+    }
+  }
+  if (processes.length) {
+    for (const builder of new Set(processes.map((p) => p && p.builder).filter(Boolean))) {
+      declaredOnce('processBuilders', builder, 'bpmProcesses', 'process builder');
+    }
+  }
   return findings;
 }
 

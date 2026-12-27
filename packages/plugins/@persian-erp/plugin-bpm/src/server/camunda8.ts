@@ -494,6 +494,18 @@ export class Camunda8Engine implements BpmEngine {
   }
 
   // Tested on 8.10.7: the job gets its retries first, else the resolved incident comes straight back.
+  async cancelInstance(instanceId: string, reason: string) {
+    try {
+      // Camunda 8 keeps no reason for a cancellation; the caller logs it.
+      await this.call('POST', `/process-instances/${encodeURIComponent(instanceId)}/cancellation`, {});
+      return { canceled: true };
+    } catch (error) {
+      // Gone, or ended meanwhile: nothing is left to cancel.
+      if (error instanceof BpmEngineError && (error.status === 404 || error.status === 409)) return { canceled: false };
+      throw error;
+    }
+  }
+
   async retryIncident(incident: EngineIncident, retries: number) {
     if (incident.jobId) {
       await this.call('PATCH', `/jobs/${encodeURIComponent(incident.jobId)}`, { changeset: { retries } });
@@ -576,7 +588,7 @@ export class Camunda8Engine implements BpmEngine {
             endedAt: element.endDate ?? null,
           }),
         ),
-      flows: [...new Set<string>((flows?.items || []).map((flow: Row) => flow.sequenceFlowId).filter(Boolean))],
+      flows: [...new Set<string>((flows?.items || []).map((flow: Row) => flow.elementId).filter(Boolean))],
     };
   }
 
@@ -590,11 +602,6 @@ export class Camunda8Engine implements BpmEngine {
 
   async resumeInstance(instanceId: string) {
     await this.call('POST', `/process-instances/${encodeURIComponent(instanceId)}/resumption`, {});
-  }
-
-  // The engine takes no reason; the plugin keeps it in bpmEvents and bpmHistory.
-  async cancelInstance(instanceId: string) {
-    await this.call('POST', `/process-instances/${encodeURIComponent(instanceId)}/cancellation`, {});
   }
 
   // The element runs to leave go by their keys, which every 8.x takes; terminating by element ID came with 8.9.

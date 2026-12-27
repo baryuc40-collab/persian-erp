@@ -184,6 +184,12 @@ export interface BpmEngine {
   /** An instance as the engine has it now; null when the engine does not know it, or no longer. */
   getInstance(instanceId: string): Promise<InstanceState | null>;
   /**
+   * Cancels a running instance, with a reason the engine keeps where it can (Operaton's delete reason; Camunda 8 keeps
+   * none, so the plugin logs it in bpmEvents). An instance the engine does not know, or that ended, is left alone:
+   * `canceled` is false then (STORY-106).
+   */
+  cancelInstance(instanceId: string, reason: string): Promise<{ canceled: boolean }>;
+  /**
    * The instances of these processes that started or ended, or whose user tasks or incidents came or went, after a
    * time. Searches of Camunda 8 follow the engine by a moment, so callers look a little further back than they need.
    */
@@ -210,8 +216,6 @@ export interface BpmEngine {
   /** Pauses a running instance until it is resumed: its tasks stay, but nothing goes on. */
   suspendInstance(instanceId: string): Promise<void>;
   resumeInstance(instanceId: string): Promise<void>;
-  /** Ends a running instance where it is; the reason is kept by the plugin, since not every engine takes one. */
-  cancelInstance(instanceId: string, reason: string): Promise<void>;
   /**
    * Moves a running instance to another element of its model: the element runs whose IDs are in `from` (all that
    * run now when empty) end, and the element `to` starts.

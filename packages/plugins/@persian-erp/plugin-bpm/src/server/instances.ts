@@ -610,9 +610,19 @@ export class BpmInstances {
     if (row.get('builder') === 'nocobase') {
       await this.cancelExecution(ctx, row, reason);
     } else {
-      await this.engineAction(ctx, row, 'cancel', (engine) => engine.cancelInstance(row.get('instanceId'), reason), {
-        reason,
-      });
+      await this.engineAction(
+        ctx,
+        row,
+        'cancel',
+        async (engine) => {
+          const { canceled } = await engine.cancelInstance(row.get('instanceId'), reason);
+          if (canceled) return;
+          // It ended in the engine meanwhile: the row follows the engine, not this call.
+          this.bpm.registry.later(row.get('builder'), row.get('instanceId'));
+          throw new BpmEngineError('This process instance has ended');
+        },
+        { reason },
+      );
     }
     await this.keep(ctx, row, 'cancel', { reason, stepId: row.get('currentStepId'), stepName: row.get('currentStep') });
     ctx.body = await this.update(row, {

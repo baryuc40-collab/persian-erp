@@ -2,7 +2,7 @@
 id: STORY-064
 epic: EPIC-015
 title: خروجی ماژول (سرور)
-status: in-review
+status: done
 model: opus
 ---
 
@@ -50,4 +50,4 @@ model: opus
 ## تعریف انجام‌شده
 - [x] کد و آزمون در یک PR
 - [x] PR به این استوری لینک دارد
-- [ ] بازبینی شد و ادغام شد
+- [x] بازبینی شد و ادغام شد

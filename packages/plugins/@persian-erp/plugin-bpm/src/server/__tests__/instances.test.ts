@@ -185,7 +185,10 @@ describe('bpm instance page and process manager work', () => {
       assignUserTask: track('assign'),
       suspendInstance: track('suspend'),
       resumeInstance: track('resume'),
-      cancelInstance: track('cancel'),
+      cancelInstance: async (...args: unknown[]) => {
+        calls.push({ action: 'cancel', args });
+        return { canceled: true };
+      },
       moveInstance: track('move'),
       changedInstances: async () => [],
       activeInstances: async () => [],
