@@ -13,6 +13,7 @@ import { BPM_SETTINGS_KEY, BpmSettings } from './BpmSettings';
 import { ConnectMenuPage } from './ConnectMenuPage';
 import { InstancesPage } from './InstancePage';
 import { MonitorPage } from './MonitorPage';
+import { ProcessPage } from './ProcessPage';
 import { WorkingCalendarPage } from './WorkingCalendarPage';
 
 const START_INSTRUCTION = 'bpm-start';
@@ -37,6 +38,12 @@ export class PluginBpmClient extends Plugin {
     this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.monitor`, {
       title: `{{t("Monitoring and alerts", { ns: "${pkg.name}" })}}`,
       Component: () => <MonitorPage api={this.app.apiClient} />,
+      aclSnippet: 'pm.bpm',
+    });
+    // The diagram of one process with the numbers of each step (STORY-097).
+    this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.process`, {
+      title: `{{t("Process diagram", { ns: "${pkg.name}" })}}`,
+      Component: () => <ProcessPage api={this.app.apiClient} />,
       aclSnippet: 'pm.bpm',
     });
     // The process instances and the page of one instance (STORY-098), behind the snippet «manage instances».

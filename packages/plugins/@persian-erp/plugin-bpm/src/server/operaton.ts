@@ -1,6 +1,10 @@
 import {
+  averageDurations,
   BpmEngine,
   BpmEngineError,
+  DURATION_ROWS,
+  ElementCount,
+  ElementLate,
   ElementRun,
   EngineIncident,
   INSTANCE_ACTIONS,
@@ -10,6 +14,7 @@ import {
   ProcessDefinition,
   ProcessStatistics,
   ServiceTask,
+  tally,
   UserTask,
   Variables,
 } from './engine';
@@ -212,6 +217,63 @@ export class OperatonEngine implements BpmEngine {
   async listProcesses() {
     const rows = await this.call<Row[]>('GET', '/process-definition?latestVersion=true&sortBy=key&sortOrder=asc');
     return rows.map(definition);
+  }
+
+  async listVersions(processKey: string) {
+    const rows = await this.call<Row[]>(
+      'GET',
+      `/process-definition?key=${encodeURIComponent(processKey)}&sortBy=version&sortOrder=desc`,
+    );
+    return rows.map(definition);
+  }
+
+  getModel(definitionId: string) {
+    return this.model(definitionId);
+  }
+
+  // Operaton counts an activity instance with an incident among the running ones too; here it counts as an incident
+  // only, as Camunda 8 and Operate count it (STORY-097).
+  async elementCounts(definitionId: string): Promise<ElementCount[]> {
+    const rows = await this.call<Row[]>(
+      'GET',
+      `/process-definition/${encodeURIComponent(definitionId)}/statistics?incidents=true`,
+    );
+    return rows
+      .map((row) => {
+        const incidents = (row.incidents || []).reduce((sum: number, item: Row) => sum + (item.incidentCount || 0), 0);
+        return { elementId: row.id, active: Math.max(0, (row.instances || 0) - incidents), incidents };
+      })
+      .filter((row) => row.active || row.incidents);
+  }
+
+  async elementDurations(definitionId: string, since: Date) {
+    const rows = await this.all(
+      'GET',
+      `/history/activity-instance?processDefinitionId=${encodeURIComponent(
+        definitionId,
+      )}&finished=true&startedAfter=${encodeURIComponent(toOperatonDate(since))}&sortBy=startTime&sortOrder=desc`,
+      undefined,
+      DURATION_ROWS,
+    );
+    return averageDurations(
+      rows
+        .filter((row) => !CONTAINERS.includes(row.activityType) && row.startTime && row.endTime)
+        .map((row) => ({
+          elementId: row.activityId,
+          startedAt: fromOperatonDate(row.startTime),
+          endedAt: fromOperatonDate(row.endTime),
+        })),
+    );
+  }
+
+  async lateTasks(definitionId: string, now: Date): Promise<ElementLate[]> {
+    const rows = await this.all(
+      'GET',
+      `/task?processDefinitionId=${encodeURIComponent(definitionId)}&dueBefore=${encodeURIComponent(
+        toOperatonDate(now),
+      )}&sortBy=id&sortOrder=asc`,
+    );
+    return tally(rows.map((row) => row.taskDefinitionKey));
   }
 
   async start(processKey: string, businessKey: string, variables?: Variables) {

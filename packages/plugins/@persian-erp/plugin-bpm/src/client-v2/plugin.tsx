@@ -4,6 +4,7 @@ import { BPM_SETTINGS_KEY, BpmSettings } from '../client/BpmSettings';
 import { ConnectMenuPage } from '../client/ConnectMenuPage';
 import { InstancesPage } from '../client/InstancePage';
 import { MonitorPage } from '../client/MonitorPage';
+import { ProcessPage } from '../client/ProcessPage';
 import { WorkingCalendarPage } from '../client/WorkingCalendarPage';
 import { BpmMonitorBlockModel, BpmProcessesBlockModel } from './ProcessesBlockModel';
 import { BpmTaskInboxBlockModel } from './TaskInboxBlockModel';
@@ -34,6 +35,13 @@ export class PluginBpmClientV2 extends Plugin {
       key: 'monitor',
       title: this.t('Monitoring and alerts'),
       Component: () => <MonitorPage api={this.app.apiClient} />,
+    });
+    // The diagram of one process with the numbers of each step (STORY-097).
+    this.pluginSettingsManager.addPageTabItem({
+      menuKey: BPM_SETTINGS_KEY,
+      key: 'process',
+      title: this.t('Process diagram'),
+      Component: () => <ProcessPage api={this.app.apiClient} />,
     });
     // The process instances and the page of one instance (STORY-098), behind the snippet «manage instances».
     this.pluginSettingsManager.addPageTabItem({
