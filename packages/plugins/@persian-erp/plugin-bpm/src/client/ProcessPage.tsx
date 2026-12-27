@@ -8,8 +8,9 @@ import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'reac
 import { useTranslation } from 'react-i18next';
 // @ts-ignore
 import pkg from '../../package.json';
-import { formatDate } from '../client-v2/TaskInbox';
-import { BADGE_COLORS, BadgeTitles, StepCount } from './StepBadges';
+import { formatDate, templateTitle } from '../client-v2/TaskInbox';
+import { namesOf } from './bpmnElements';
+import { BADGE_COLORS, BadgeTitles, StepBadges, StepCount } from './StepBadges';
 import { WorkflowCanvas, WorkflowNode } from './WorkflowCanvas';
 
 // Loaded with the page only: bpmn-js is large, and the canvas needs a real browser.
@@ -34,6 +35,7 @@ interface Diagram {
   nodes: WorkflowNode[] | null;
   steps: Record<string, StepCount>;
   engineError: string | null;
+  names?: Record<string, string>;
 }
 
 interface InstanceRow {
@@ -42,7 +44,7 @@ interface InstanceRow {
   businessKey: string | null;
   requester: { id: number; nickname: string | null } | null;
   assignee: { id: number; nickname: string | null } | null;
-  candidateGroups: string[];
+  candidateGroups: { name: string; title: string | null }[];
   status: string;
   currentStep: string | null;
   startedAt: string | null;
@@ -151,13 +153,15 @@ export const ProcessPage = ({ api }: { api: ProcessPageApi }) => {
     };
   }, [api, processId, version]);
 
-  const shown = diagram?.version ?? null;
   useEffect(() => {
     if (processId) toAddress(processId, version);
   }, [processId, version]);
 
+  // The list is of the diagram on the page, so the two always show the same process and version.
+  const shownProcess = diagram?.process.id ?? null;
+  const shown = diagram?.version ?? null;
   useEffect(() => {
-    if (!processId || shown === null) {
+    if (!shownProcess || shown === null) {
       setInstances(null);
       return;
     }
@@ -166,7 +170,7 @@ export const ProcessPage = ({ api }: { api: ProcessPageApi }) => {
     api
       .request({
         url: 'bpm:processInstances',
-        params: { processId, version: shown, page, pageSize: PAGE_SIZE, ...(step ? { step } : {}) },
+        params: { processId: shownProcess, version: shown, page, pageSize: PAGE_SIZE, ...(step ? { step } : {}) },
       })
       .then(({ data }) => current && setInstances(data?.data ?? null))
       .catch((error) => current && message.error(errorMessage(error)))
@@ -174,7 +178,7 @@ export const ProcessPage = ({ api }: { api: ProcessPageApi }) => {
     return () => {
       current = false;
     };
-  }, [api, message, processId, shown, step, page]);
+  }, [api, message, shownProcess, shown, step, page]);
 
   const chooseStep = useCallback((id: string | null) => {
     setStep(id);
@@ -188,11 +192,11 @@ export const ProcessPage = ({ api }: { api: ProcessPageApi }) => {
       incident: t('Waiting for a fix'),
     } as Record<string, string>)[status] ?? status);
 
+  const modelNames = useMemo(() => namesOf(diagram?.bpmn?.xml), [diagram?.bpmn?.xml]);
   const stepTitle = (id: string) => {
     const node = diagram?.nodes?.find((n) => n.key === id);
     if (node) return node.title || node.type;
-    const name = diagram?.bpmn?.xml && new RegExp(`id="${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*name="([^"]*)"`).exec(diagram.bpmn.xml);
-    return name?.[1] || id;
+    return modelNames.get(id) || diagram?.names?.[id] || id;
   };
 
   const legend = (
@@ -238,7 +242,7 @@ export const ProcessPage = ({ api }: { api: ProcessPageApi }) => {
             selected={step}
             onSelect={chooseStep}
             titles={titles}
-            onError={(error) => setDiagramError(error)}
+            onError={setDiagramError}
           />
         </Suspense>
       );
@@ -247,8 +251,16 @@ export const ProcessPage = ({ api }: { api: ProcessPageApi }) => {
     return (
       <Space wrap>
         {Object.entries(diagram.steps).map(([id, count]) => (
-          <Tag.CheckableTag key={id} checked={step === id} onChange={(on) => chooseStep(on ? id : null)}>
-            {stepTitle(id)} · {count.active} · {count.late} · {count.incidents}
+          <Tag.CheckableTag
+            key={id}
+            data-testid={`step-${id}`}
+            checked={step === id}
+            onChange={(on) => chooseStep(on ? id : null)}
+          >
+            <Space size={4}>
+              {stepTitle(id)}
+              <StepBadges count={count} titles={titles} />
+            </Space>
           </Tag.CheckableTag>
         ))}
       </Space>
@@ -267,7 +279,10 @@ export const ProcessPage = ({ api }: { api: ProcessPageApi }) => {
     {
       title: t('Assignee'),
       dataIndex: 'assignee',
-      render: (user: InstanceRow['assignee'], row: InstanceRow) => user?.nickname ?? row.candidateGroups.join('، '),
+      // The person who took the task, else the roles that may take it.
+      render: (user: InstanceRow['assignee'], row: InstanceRow) =>
+        user?.nickname ??
+        (row.candidateGroups || []).map((group) => templateTitle(group.title, t) || group.name).join('، '),
     },
     {
       title: t('Waiting for'),
@@ -287,6 +302,8 @@ export const ProcessPage = ({ api }: { api: ProcessPageApi }) => {
     },
   ];
 
+  const selectedAverage = (step && diagram?.steps[step]?.averageMs) ?? null;
+
   if (processes && !processes.length) {
     return <Empty description={t('No process is marked yet')} />;
   }
@@ -300,8 +317,10 @@ export const ProcessPage = ({ api }: { api: ProcessPageApi }) => {
           loading={!processes}
           value={processId ?? undefined}
           onChange={(value: number) => {
+            if (value === processId) return;
             setProcessId(value);
             setVersion(null);
+            setDiagram(null);
             chooseStep(null);
           }}
           options={(processes || []).map((row) => ({
@@ -338,11 +357,22 @@ export const ProcessPage = ({ api }: { api: ProcessPageApi }) => {
       )}
       {diagramError && <Alert type="error" showIcon message={diagramError} />}
       <Card size="small" loading={loading && !diagram}>
-        {canvas()}
+        <Spin spinning={loading && !!diagram}>{canvas()}</Spin>
       </Card>
       <Card
         size="small"
-        title={step ? t('Open instances at {{step}}', { step: stepTitle(step) }) : t('Open instances')}
+        title={
+          step ? (
+            <Space size="middle" wrap>
+              {t('Open instances at {{step}}', { step: stepTitle(step) })}
+              {selectedAverage !== null && (
+                <Typography.Text type="secondary">{titles.average(selectedAverage)}</Typography.Text>
+              )}
+            </Space>
+          ) : (
+            t('Open instances')
+          )
+        }
         extra={step && <Button onClick={() => chooseStep(null)}>{t('All steps')}</Button>}
       >
         <Table

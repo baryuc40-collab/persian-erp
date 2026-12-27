@@ -56,6 +56,8 @@ interface EngineCase {
   unknownInstance: string;
   /** What health() says of an engine that is up: UP from Camunda's check, null from Operaton, which has none. */
   health: string | null;
+  /** Camunda 8 says since when an instance waits at a step; Operaton's activity instance tree does not (STORY-097). */
+  stepsStart: boolean;
   incidentMessages(settings: EngineSettings, instanceId: string): Promise<string[]>;
 }
 
@@ -74,6 +76,7 @@ const CASES: EngineCase[] = [
     keepsMessages: false,
     unknownInstance: '00000000-0000-0000-0000-000000000000',
     health: null,
+    stepsStart: false,
     incidentMessages: async (settings, instanceId) =>
       (
         await engineRequest(settings, `${settings.url}/engine-rest/incident?processInstanceId=${instanceId}`, {
@@ -96,6 +99,7 @@ const CASES: EngineCase[] = [
     keepsMessages: true,
     unknownInstance: '2251799813000001',
     health: process.env.CAMUNDA_HEALTH_URL ? 'UP' : null,
+    stepsStart: true,
     incidentMessages: async (settings, instanceId) =>
       (
         await engineRequest(settings, `${settings.url}/v2/incidents/search`, {
@@ -354,7 +358,7 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
         processKey: 'purchase_request',
         businessKey: key(6),
       });
-      expect(found.steps).toEqual([{ id: 'approve', name: 'تأیید مدیر' }]);
+      expect(found.steps.map(({ id, name }) => ({ id, name }))).toEqual([{ id: 'approve', name: 'تأیید مدیر' }]);
       expect(found.tasks).toEqual([
         expect.objectContaining({ name: 'تأیید مدیر', assignee: null, candidateGroups: ['purchase_manager'] }),
       ]);
@@ -363,6 +367,12 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
     expect(state.version).toBeGreaterThan(0);
     expect(new Date(state.startedAt).getTime()).toBeGreaterThan(since.getTime());
     expect(state.endedAt).toBeNull();
+    // Since when it waits at the step, where the engine says (STORY-097).
+    if (engineCase.stepsStart) {
+      expect(new Date(state.steps[0].startedAt).getTime()).toBeGreaterThanOrEqual(new Date(state.startedAt).getTime());
+    } else {
+      expect(state.steps[0].startedAt ?? null).toBeNull();
+    }
     await later(async () => {
       expect(await engine.changedInstances(['purchase_request'], since)).toContain(instanceId);
       expect(await engine.activeInstances(['purchase_request'])).toContain(instanceId);
@@ -590,6 +600,15 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
     const before = { approve: await at('approve'), order: await at('order') };
     for (const id of [30, 31]) await engine.start('purchase_request', key(id), { recordId: id, needsFinance: false });
     await later(async () => expect((await at('approve')).active).toBe(before.approve.active + 2));
+
+    // Late: the open tasks past their due date as of a moment, by element; one of the two is past its due date.
+    const lateAt = async (now: Date) =>
+      (await engine.lateTasks(definitionId, now)).find((l) => l.elementId === 'approve')?.count ?? 0;
+    const early = new Date('2026-01-01T07:00:00.000Z');
+    const lateBefore = { now: await lateAt(new Date()), early: await lateAt(early) };
+    await engine.setTaskDueDate((await openTask(key(30))).id, '2026-01-01T08:00:00.000Z');
+    await later(async () => expect(await lateAt(new Date())).toBe(lateBefore.now + 1));
+    expect(await lateAt(early)).toBe(lateBefore.early);
 
     // One of them goes on to the order and fails there for good: an incident at «order», not a running one.
     const task = await openTask(key(31));

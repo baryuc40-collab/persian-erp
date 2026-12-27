@@ -82,8 +82,8 @@ export function formatDate(value: string | number | Date, language: string, with
   ).format(date);
 }
 
-// Collection and field titles may be translation templates like {{t("Title")}}.
-const title = (text: string | null | undefined, t: Translate) => {
+// Collection, field and role titles may be translation templates like {{t("Title")}}.
+export const templateTitle = (text: string | null | undefined, t: Translate) => {
   const match = /^\{\{\s*t\(\s*["'](.+?)["']/.exec(text || '');
   return match ? t(match[1], { ns: 'client' }) : text || '';
 };
@@ -229,13 +229,13 @@ export function TaskDrawer({
           </Descriptions>
           {task.record && (
             <Descriptions
-              title={title(task.record.collectionTitle, t) || task.record.collection}
+              title={templateTitle(task.record.collectionTitle, t) || task.record.collection}
               column={1}
               size="small"
               bordered
             >
               {task.fields.map((field) => (
-                <Descriptions.Item key={field.name} label={title(field.title, t) || field.name}>
+                <Descriptions.Item key={field.name} label={templateTitle(field.title, t) || field.name}>
                   {fieldValue(field.value, field.interface, t, i18n.language)}
                 </Descriptions.Item>
               ))}
@@ -324,7 +324,7 @@ export function TaskInbox({ api }: { api: TaskApi }) {
             title: t('Record'),
             render: (_, task) =>
               task.record
-                ? `${title(task.record.collectionTitle, t) || task.record.collection}: ${
+                ? `${templateTitle(task.record.collectionTitle, t) || task.record.collection}: ${
                     task.record.title ?? task.record.id
                   }`
                 : '',

@@ -495,10 +495,24 @@ export class PluginBpmServer extends Plugin {
     await next();
   }
 
-  // The page of one process (STORY-097): params processId and version, the current version when it is left out.
+  /**
+   * The page of one process (STORY-097): params processId and version, the current version when it is left out. The
+   * engine's reads are logged when they fail, under the correlation ID the answer carries (STORY-093), and a message of
+   * an engine that does not answer is in the user's language.
+   */
   async processDiagramAction(ctx: Context, next: Next) {
     const { processId, version } = ctx.action.params;
-    return this.answer(ctx, next, () => this.processPage.diagram(processId, version));
+    const correlationId: string = (ctx.state.bpmCorrelationId ||= randomUUID());
+    ctx.set('X-Correlation-Id', correlationId);
+    const userId = ctx.state.currentUser?.id ?? null;
+    return this.answer(ctx, next, () =>
+      traces.run({ correlationId }, () =>
+        this.processPage.diagram(processId, version, {
+          translate: (message, values) => this.tr(ctx, message, values),
+          track: (event, fields, run) => this.events.track(event, { ...fields, userId }, run, { readOnly: true }),
+        }),
+      ),
+    );
   }
 
   // The open instances under the diagram: params processId, version, step (the ID of a step), page and pageSize.

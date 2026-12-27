@@ -4,11 +4,13 @@ import {
   BpmEngineError,
   DURATION_ROWS,
   ElementCount,
+  ElementLate,
   EngineIncident,
   FormField,
   InstanceState,
   ProcessDefinition,
   ServiceTask,
+  tally,
   UserTask,
   Variables,
 } from './engine';
@@ -203,7 +205,7 @@ export class OperatonEngine implements BpmEngine {
       'GET',
       `/history/activity-instance?processDefinitionId=${encodeURIComponent(
         definitionId,
-      )}&finished=true&startedAfter=${encodeURIComponent(toOperatonDate(since))}`,
+      )}&finished=true&startedAfter=${encodeURIComponent(toOperatonDate(since))}&sortBy=startTime&sortOrder=desc`,
       undefined,
       DURATION_ROWS,
     );
@@ -216,6 +218,16 @@ export class OperatonEngine implements BpmEngine {
           endedAt: fromOperatonDate(row.endTime),
         })),
     );
+  }
+
+  async lateTasks(definitionId: string, now: Date): Promise<ElementLate[]> {
+    const rows = await this.all(
+      'GET',
+      `/task?processDefinitionId=${encodeURIComponent(definitionId)}&dueBefore=${encodeURIComponent(
+        toOperatonDate(now),
+      )}&sortBy=id&sortOrder=asc`,
+    );
+    return tally(rows.map((row) => row.taskDefinitionKey));
   }
 
   async start(processKey: string, businessKey: string, variables?: Variables) {

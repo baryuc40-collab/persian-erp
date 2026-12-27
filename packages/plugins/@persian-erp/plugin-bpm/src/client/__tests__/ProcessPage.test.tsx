@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from 'antd';
 import React from 'react';
+import { namesOf, stepOf } from '../bpmnElements';
 import { ProcessPage, ProcessPageApi } from '../ProcessPage';
 import { chain } from '../WorkflowCanvas';
 
@@ -20,7 +21,13 @@ vi.mock('../BpmnDiagram', () => ({
   ),
 }));
 
-const XML = '<bpmn:userTask id="approve" name="تأیید مدیر" />';
+const XML = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="defs">
+  <bpmn:process id="purchase_request" name="درخواست خرید">
+    <bpmn:userTask id="approve" name="تأیید مدیر" />
+    <bpmn:serviceTask id="order" />
+  </bpmn:process>
+</bpmn:definitions>`;
 const processes = [
   { id: 1, title: 'درخواست خرید', key: 'purchase_request', builder: 'camunda' },
   { id: 2, title: 'مرخصی', key: 'wf-leave', builder: 'nocobase' },
@@ -49,7 +56,10 @@ const row = (id: number, step: string, more = {}) => ({
   businessKey: `purchase_requests:${id}`,
   requester: { id: 1, nickname: 'زهرا' },
   assignee: null,
-  candidateGroups: ['purchase_manager'],
+  candidateGroups: [
+    { name: 'purchase_manager', title: 'مدیر خرید' },
+    { name: 'admin', title: '{{t("Admin")}}' },
+  ],
   status: 'active',
   currentStep: step,
   currentStepId: step,
@@ -65,9 +75,12 @@ function fakeApi(diagram: (params: any) => any) {
     request: vi.fn(async ({ url, params }) => {
       calls.push({ url, params });
       if (url === 'bpmProcesses:list') return { data: { data: processes } };
-      if (url === 'bpm:processDiagram') return { data: { data: diagram(params) } };
+      if (url === 'bpm:processDiagram') return { data: { data: await diagram(params) } };
       if (url === 'bpm:processInstances') {
-        const all = [row(1, 'approve', { late: true }), row(2, 'order', { status: 'incident' })];
+        const all = [
+          row(1, 'approve', { late: true, assignee: { id: 2, nickname: 'مدیر' } }),
+          row(2, 'order', { status: 'incident' }),
+        ];
         const items = params.step ? all.filter((r) => r.currentStepId === params.step) : all;
         return { data: { data: { total: items.length, page: 1, pageSize: 20, items } } };
       }
@@ -102,6 +115,9 @@ describe('Settings > BPMN engine > Process diagram', () => {
     expect(screen.getAllByText('زهرا').length).toBe(2);
     expect(screen.getAllByText('{{hours}} h {{minutes}} m').length).toBeGreaterThan(0);
     expect(screen.getByText('Late')).toBeTruthy();
+    // Who it waits for: the person who took the task, else the titles of the roles that may take it.
+    expect(screen.getByText('مدیر')).toBeTruthy();
+    expect(screen.getByText('مدیر خرید، Admin')).toBeTruthy();
 
     fireEvent.click(screen.getByText('order:0/0/2'));
     await waitFor(() => expect(screen.queryByText('purchase_requests:1')).toBeNull());
@@ -112,9 +128,55 @@ describe('Settings > BPMN engine > Process diagram', () => {
       step: 'order',
     });
     expect(screen.getByText('Open instances at {{step}}')).toBeTruthy();
+    // «order» has no average time; «approve» has one, shown by the title of its list.
+    expect(screen.queryByText('Average time: {{time}}')).toBeNull();
+    fireEvent.click(screen.getByText('approve:3/1/0'));
+    expect(await screen.findByText('Average time: {{time}}')).toBeTruthy();
 
     fireEvent.click(screen.getByText('All steps'));
-    expect(await screen.findByText('purchase_requests:1')).toBeTruthy();
+    expect(await screen.findByText('purchase_requests:2')).toBeTruthy();
+    expect(screen.getByText('purchase_requests:1')).toBeTruthy();
+  });
+
+  it('lists the instances of the diagram on the page while another process loads', async () => {
+    let answer: (value: unknown) => void;
+    const { api, calls } = fakeApi((params) =>
+      Number(params.processId) === 1
+        ? bpmnDiagram(2)
+        : new Promise((resolve) => {
+            answer = () =>
+              resolve({
+                process: { id: 2, title: 'مرخصی', builder: 'nocobase', key: 'wf-leave' },
+                versions: [{ version: 1, id: '10', current: true }],
+                version: 1,
+                bpmn: null,
+                nodes: [{ id: '1', key: 'n1', title: 'تأیید مدیر', type: 'manual', upstreamId: null, branchIndex: null }],
+                steps: {},
+                engineError: null,
+              });
+          }),
+    );
+    renderPage(api);
+    await screen.findByText('approve:3/1/0');
+    await screen.findByText('purchase_requests:1');
+    const process = screen.getAllByLabelText('Process')[0].closest('.ant-select').querySelector('.ant-select-selector');
+    fireEvent.mouseDown(process);
+    fireEvent.click(await screen.findByText('مرخصی (NocoBase workflow)', { selector: '.ant-select-item-option-content' }));
+    // The diagram of the first process is gone, and so is its list.
+    await waitFor(() => expect(screen.queryByTestId('bpmn')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('purchase_requests:1')).toBeNull());
+    answer(null);
+    await screen.findByTestId('workflow-node-n1');
+    await waitFor(() =>
+      expect(calls.filter((c) => c.url === 'bpm:processInstances').pop().params).toMatchObject({
+        processId: 2,
+        version: 1,
+      }),
+    );
+    // Never the second process with the version of the first.
+    expect(
+      calls.filter((c) => c.url === 'bpm:processInstances' && c.params.processId === 2 && c.params.version !== 1),
+    ).toEqual([]);
   });
 
   it('shows another version with its own numbers, and says when its model has no diagram', async () => {
@@ -159,15 +221,47 @@ describe('Settings > BPMN engine > Process diagram', () => {
   });
 
   it('says when the engine does not answer, with the last numbers', async () => {
-    const { api } = fakeApi(() => ({
+    const { api, calls } = fakeApi(() => ({
       ...bpmnDiagram(2),
       bpmn: null,
       engineError: 'The BPMN engine cannot be reached: ECONNREFUSED',
+      names: { approve: 'تأیید مدیر' },
     }));
     renderPage(api);
     expect(await screen.findByText('The engine is not available; the numbers are from the last sync')).toBeTruthy();
     expect(screen.getByText('The BPMN engine cannot be reached: ECONNREFUSED')).toBeTruthy();
-    expect(screen.getByText(/approve · 3 · 1 · 0/)).toBeTruthy();
+    // Each step with its name and badges, without the diagram; a step without a name shows its ID.
+    const approve = screen.getByTestId('step-approve');
+    expect(within(approve).getByText('تأیید مدیر')).toBeTruthy();
+    expect(approve.querySelector('[data-kind="active"]').textContent).toBe('3');
+    expect(approve.querySelector('[data-kind="late"]').textContent).toBe('1');
+    expect(approve.querySelector('[data-kind="incidents"]')).toBeNull();
+    const order = screen.getByTestId('step-order');
+    expect(within(order).getByText('order')).toBeTruthy();
+    expect(order.querySelector('[data-kind="incidents"]').textContent).toBe('2');
+    fireEvent.click(order);
+    await waitFor(() => expect(screen.queryByText('purchase_requests:1')).toBeNull());
+    expect(calls.filter((c) => c.url === 'bpm:processInstances').pop().params).toMatchObject({ step: 'order' });
+  });
+
+  it('reads the steps and their names from the model', () => {
+    expect(namesOf(XML).get('approve')).toBe('تأیید مدیر');
+    expect(namesOf(XML).has('order')).toBe(false);
+    expect(namesOf('<not xml').size).toBe(0);
+    expect(stepOf({ id: 'approve', type: 'bpmn:UserTask' })).toBe('approve');
+    expect(stepOf({ id: 'gw', type: 'bpmn:ExclusiveGateway' })).toBe('gw');
+    expect(stepOf({ id: 'start', type: 'bpmn:StartEvent' })).toBe('start');
+    // A label stands for its element; a pool, a lane, a flow or the background for none.
+    expect(stepOf({ id: 'start_label', type: 'label', labelTarget: { id: 'start', type: 'bpmn:StartEvent' } })).toBe(
+      'start',
+    );
+    expect(stepOf({ id: 'flow_label', type: 'label', labelTarget: { id: 'flow', type: 'bpmn:SequenceFlow' } })).toBe(
+      null,
+    );
+    for (const type of ['bpmn:Participant', 'bpmn:Lane', 'bpmn:SequenceFlow', 'bpmn:Process', 'bpmn:TextAnnotation']) {
+      expect(stepOf({ id: 'x', type })).toBeNull();
+    }
+    expect(stepOf(null)).toBeNull();
   });
 
   it('orders the nodes of a workflow as its canvas does, with their branches', () => {

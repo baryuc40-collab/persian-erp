@@ -443,7 +443,10 @@ export class BpmRegistry {
     const [collection, recordId] = splitBusinessKey(state.businessKey);
     const task = state.tasks[0];
     const dues = state.tasks.map((t) => t.dueAt).filter(Boolean) as string[];
+    // Since when it waits: when its steps started, where the engine says (Camunda 8), else when its tasks were made.
+    const started = state.steps.map((step) => step.startedAt).filter(Boolean) as string[];
     const created = state.tasks.map((t) => t.created).filter(Boolean) as string[];
+    const waitingFrom = (started.length ? started : created).sort()[0];
     return {
       processId: process.get('id'),
       processKey: state.processKey,
@@ -454,8 +457,8 @@ export class BpmRegistry {
       status: state.status,
       currentStep: state.steps.map((step) => step.name || step.id).join('، ') || null,
       currentStepId: state.steps.map((step) => step.id).join(',') || null,
-      // A step with no user task, such as a service task, takes the time the plugin first saw it there (in upsert).
-      waitingSince: created.length ? created.sort()[0] : undefined,
+      // Else, such as a service task of Operaton, the time the plugin first saw it there (in upsert).
+      waitingSince: waitingFrom ?? undefined,
       assigneeId: userIdOf(task?.assignee),
       candidateGroups: state.tasks.length ? [...new Set(state.tasks.flatMap((t) => t.candidateGroups))] : null,
       dueAt: dues.length ? dues.sort()[0] : null,

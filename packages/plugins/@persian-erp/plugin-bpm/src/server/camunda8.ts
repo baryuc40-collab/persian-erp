@@ -4,11 +4,13 @@ import {
   BpmEngineError,
   DURATION_ROWS,
   ElementCount,
+  ElementLate,
   EngineIncident,
   FormField,
   InstanceState,
   ProcessDefinition,
   ServiceTask,
+  tally,
   UserTask,
   Variables,
 } from './engine';
@@ -114,6 +116,8 @@ export class Camunda8Engine implements BpmEngine {
   private definitions = new Map<string, Promise<Row | null>>();
   // The names of the elements of a process definition, by element ID; a name never changes within a definition.
   private elementNames = new Map<string, Promise<string | null>>();
+  // The BPMN XML of each process definition read so far, by its key (STORY-097).
+  private models = new Map<string, Promise<string>>();
   private completed = new Map<string, number>();
 
   constructor(private settings: Camunda8Settings) {
@@ -203,9 +207,15 @@ export class Camunda8Engine implements BpmEngine {
     );
   }
 
-  async getModel(definitionId: string) {
-    const path = `/process-definitions/${encodeURIComponent(definitionId)}/xml`;
-    return this.call<string>('GET', path, undefined, undefined, true);
+  // A deployed definition never changes, so its model is read once.
+  getModel(definitionId: string) {
+    if (!this.models.has(definitionId)) {
+      const path = `/process-definitions/${encodeURIComponent(definitionId)}/xml`;
+      const xml = this.call<string>('GET', path, undefined, undefined, true);
+      xml.catch(() => this.models.delete(definitionId));
+      this.models.set(definitionId, xml);
+    }
+    return this.models.get(definitionId);
   }
 
   // The numbers of Operate's diagram: running instances only. Tested on 8.10.7.
@@ -231,6 +241,18 @@ export class Camunda8Engine implements BpmEngine {
         .filter((row) => !CONTAINERS.includes(row.type) && row.startDate && row.endDate)
         .map((row) => ({ elementId: row.elementId, startedAt: row.startDate, endedAt: row.endDate })),
     );
+  }
+
+  // Tested on 8.10.7: the search takes an advanced date filter on dueDate.
+  async lateTasks(definitionId: string, now: Date): Promise<ElementLate[]> {
+    const rows = await this.searchAll('/user-tasks/search', {
+      filter: {
+        processDefinitionKey: definitionId,
+        state: { $in: OPEN_TASK_STATES },
+        dueDate: { $lt: now.toISOString() },
+      },
+    });
+    return tally(rows.filter((row) => !this.hidden(String(row.userTaskKey))).map((row) => row.elementId));
   }
 
   private async runningInstance(processKey: string, businessKey: string) {
@@ -444,7 +466,11 @@ export class Camunda8Engine implements BpmEngine {
       endedAt: row.endDate ?? null,
       steps: elements
         .filter((element) => !CONTAINERS.includes(element.type))
-        .map((element) => ({ id: element.elementId, name: element.elementName ?? null })),
+        .map((element) => ({
+          id: element.elementId,
+          name: element.elementName ?? null,
+          startedAt: element.startDate ?? null,
+        })),
       tasks: tasks
         .filter((task) => !this.hidden(String(task.userTaskKey)))
         .map((task) => ({

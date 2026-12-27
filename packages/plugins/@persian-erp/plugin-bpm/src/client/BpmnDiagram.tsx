@@ -6,10 +6,10 @@ import NavigatedViewer from 'bpmn-js/lib/NavigatedViewer';
 import 'bpmn-js/dist/assets/bpmn-js.css';
 import 'bpmn-js/dist/assets/diagram-js.css';
 import React, { useEffect, useRef, useState } from 'react';
-import { BADGE_COLORS, StepCount, badgeTitle } from './StepBadges';
+import { DiagramElement, stepOf } from './bpmnElements';
+import { BADGE_COLORS, BadgeTitles, StepCount, badgeTitle } from './StepBadges';
 
 type Viewer = InstanceType<typeof NavigatedViewer>;
-type Element = { id: string; type: string; waypoints?: unknown };
 
 export interface BpmnDiagramProps {
   xml: string;
@@ -17,23 +17,19 @@ export interface BpmnDiagramProps {
   selected: string | null;
   onSelect(stepId: string | null): void;
   /** The titles of the badges and of the average time, in the user's language. */
-  titles: { active: string; late: string; incidents: string; average(ms: number): string };
+  titles: BadgeTitles;
   onError?(message: string): void;
 }
 
 const STYLE = `
-.bpm-diagram .djs-container text, .bpm-diagram .djs-container tspan { direction: rtl; text-anchor: end; }
+.bpm-diagram .djs-container text, .bpm-diagram .djs-container tspan { direction: rtl; text-anchor: end; unicode-bidi: plaintext; }
 .bpm-diagram .bpm-selected .djs-visual > :first-child { stroke: #1677ff !important; stroke-width: 3px !important; }
 .bpm-diagram .bpm-badges { display: flex; gap: 2px; pointer-events: none; }
 .bpm-diagram .bpm-badge { min-width: 18px; padding: 0 5px; border-radius: 9px; color: #fff; font: 600 12px/18px sans-serif;
   text-align: center; box-shadow: 0 0 0 1px #fff; pointer-events: auto; }
 `;
 
-/** Elements a person can wait at: not the process, a flow or a label. */
-const isStep = (element: Element) =>
-  !!element && !element.waypoints && !/^(bpmn:Process|bpmn:Collaboration|label)$/.test(element.type);
-
-function badges(count: StepCount, titles: BpmnDiagramProps['titles']) {
+function badges(count: StepCount, titles: BadgeTitles) {
   const box = document.createElement('div');
   box.className = 'bpm-badges';
   for (const kind of ['active', 'late', 'incidents'] as const) {
@@ -53,15 +49,16 @@ export const BpmnDiagram = ({ xml, steps, selected, onSelect, titles, onError }:
   const container = useRef<HTMLDivElement>(null);
   const viewer = useRef<Viewer | null>(null);
   const [loaded, setLoaded] = useState(0);
+  // The page's callbacks change on each of its renders; the viewer reads the latest ones.
   const select = useRef(onSelect);
   select.current = onSelect;
+  const failed = useRef(onError);
+  failed.current = onError;
 
   useEffect(() => {
     const instance = new NavigatedViewer({ container: container.current });
     viewer.current = instance;
-    instance.on('element.click', (event: { element: Element }) =>
-      select.current(isStep(event.element) ? event.element.id : null),
-    );
+    instance.on('element.click', (event: { element: DiagramElement }) => select.current(stepOf(event.element)));
     return () => {
       instance.destroy();
       viewer.current = null;
@@ -69,23 +66,25 @@ export const BpmnDiagram = ({ xml, steps, selected, onSelect, titles, onError }:
   }, []);
 
   useEffect(() => {
+    const instance = viewer.current;
+    if (!instance) return;
     let current = true;
-    viewer.current
-      ?.importXML(xml)
+    instance
+      .importXML(xml)
       .then(() => {
         if (!current) return;
-        const canvas = viewer.current.get('canvas') as any;
+        const canvas = instance.get('canvas') as any;
         canvas.zoom('fit-viewport', 'auto');
         // Room around the model for the badges on the top edge of its shapes.
         const box = canvas.viewbox();
         canvas.viewbox({ x: box.x - 30, y: box.y - 30, width: box.width + 60, height: box.height + 60 });
         setLoaded((n) => n + 1);
       })
-      .catch((error: Error) => current && onError?.(error.message));
+      .catch((error: Error) => current && failed.current?.(error.message));
     return () => {
       current = false;
     };
-  }, [xml, onError]);
+  }, [xml]);
 
   // The badges, on the top edge of each step's shape, clear of its icon and of the events on its bottom edge.
   useEffect(() => {
@@ -101,11 +100,16 @@ export const BpmnDiagram = ({ xml, steps, selected, onSelect, titles, onError }:
   }, [loaded, steps, titles]);
 
   useEffect(() => {
-    if (!loaded || !viewer.current || !selected) return;
-    const canvas = viewer.current.get('canvas') as any;
-    if (!(viewer.current.get('elementRegistry') as any).get(selected)) return;
+    const instance = viewer.current;
+    if (!loaded || !instance || !selected) return;
+    const canvas = instance.get('canvas') as any;
+    const registry = instance.get('elementRegistry') as any;
+    if (!registry.get(selected)) return;
     canvas.addMarker(selected, 'bpm-selected');
-    return () => canvas.removeMarker(selected, 'bpm-selected');
+    return () => {
+      // By now the viewer may be gone, or show another model without this step.
+      if (viewer.current === instance && registry.get(selected)) canvas.removeMarker(selected, 'bpm-selected');
+    };
   }, [loaded, selected]);
 
   return (

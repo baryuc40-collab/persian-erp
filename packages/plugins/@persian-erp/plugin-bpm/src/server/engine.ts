@@ -66,8 +66,11 @@ export interface InstanceState {
   /** ISO dates in UTC. */
   startedAt: string | null;
   endedAt: string | null;
-  /** Where it waits now, such as a user task, a service task or a message event. */
-  steps: { id: string; name: string | null }[];
+  /**
+   * Where it waits now, such as a user task, a service task or a message event, and since when (an ISO date in UTC)
+   * where the engine says: Camunda 8 does, Operaton's activity instance tree does not.
+   */
+  steps: { id: string; name: string | null; startedAt?: string | null }[];
   /** Its open user tasks: `taskKey` is the ID of the task in the model, `created` and `dueAt` ISO dates in UTC. */
   tasks: {
     id: string;
@@ -104,6 +107,12 @@ export interface ElementCount {
   incidents: number;
 }
 
+/** How many open user tasks at one element of a process version are past their due date (STORY-097). */
+export interface ElementLate {
+  elementId: string;
+  count: number;
+}
+
 /** How long one element of a process version took, over the element instances that ended since a time (STORY-097). */
 export interface ElementDuration {
   elementId: string;
@@ -131,6 +140,8 @@ export interface BpmEngine {
   elementCounts(definitionId: string): Promise<ElementCount[]>;
   /** The average time of each element of a process definition, over the element instances that ended since then. */
   elementDurations(definitionId: string, since: Date): Promise<ElementDuration[]>;
+  /** The open user tasks of a process definition whose due date is before `now`, by element. */
+  lateTasks(definitionId: string, now: Date): Promise<ElementLate[]>;
   /**
    * Starts a process for a business key, or returns the instance already running for it. The instance ID is null when
    * the engine refused a second instance but does not list the first one yet.
@@ -229,4 +240,11 @@ export function averageDurations(rows: { elementId: string; startedAt: string; e
       averageMs: Math.round(total.ms / total.count),
     }),
   );
+}
+
+/** How many times each element ID comes in a list, such as the elements of the late tasks. */
+export function tally(elementIds: (string | null | undefined)[]): ElementLate[] {
+  const counts = new Map<string, number>();
+  for (const id of elementIds) if (id) counts.set(id, (counts.get(id) || 0) + 1);
+  return [...counts].map(([elementId, count]) => ({ elementId, count }));
 }

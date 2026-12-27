@@ -1,5 +1,5 @@
 import { createMockServer, MockServer } from '@nocobase/test';
-import { BpmEngine, BpmEngineError, ElementCount, InstanceState } from '../engine';
+import { BpmEngine, BpmEngineError, ElementCount, ElementLate, InstanceState } from '../engine';
 import PluginBpmServer from '../plugin';
 import { hasLayout, stepsOf } from '../process-page';
 
@@ -24,6 +24,8 @@ describe('bpm process page', () => {
   let app: MockServer;
   let bpm: PluginBpmServer;
   let counts: Record<string, ElementCount[]>;
+  let late: Record<string, ElementLate[]>;
+  let lateAsked: Date[];
   let down: boolean;
   let user;
   let manager;
@@ -75,6 +77,9 @@ describe('bpm process page', () => {
       ],
       'def-1': [{ elementId: 'approve', active: 1, incidents: 0 }],
     };
+    // The open tasks past their due dates, as the engine counts them.
+    late = { 'def-2': [{ elementId: 'approve', count: 2 }] };
+    lateAsked = [];
     const up = <T>(value: T) => {
       if (down) throw new BpmEngineError('The BPMN engine cannot be reached: {{reason}}', { reason: 'ECONNREFUSED' });
       return value;
@@ -92,6 +97,10 @@ describe('bpm process page', () => {
       getModel: async (id) => up(MODEL(id === 'def-2')),
       elementCounts: async (id) => up(counts[id] || []),
       elementDurations: async (id) => up(id === 'def-2' ? [{ elementId: 'approve', count: 4, averageMs: 2 * HOUR }] : []),
+      lateTasks: async (id, now) => {
+        lateAsked.push(now);
+        return up(late[id] || []);
+      },
       getInstance: async () => null,
     };
     bpm.createEngine = () => engine as BpmEngine;
@@ -118,14 +127,8 @@ describe('bpm process page', () => {
       .getRepository('bpmProcesses')
       .create({ values: { builder: 'camunda', key: 'purchase_request', title: 'درخواست خرید' } });
     const processId = process.get('id');
-    // Two past their deadline at «approve», one of them also waiting at «check»; one in time; one of version 1.
-    await instanceRow({
-      processId,
-      version: 2,
-      instanceId: '1',
-      currentStepId: 'approve',
-      dueAt: new Date(Date.now() - HOUR),
-    });
+    // A row past its deadline at «approve» and «check» at once: the engine says which of its tasks is late, so the
+    // rows of bpmInstances do not count while it answers.
     await instanceRow({
       processId,
       version: 2,
@@ -133,17 +136,9 @@ describe('bpm process page', () => {
       currentStepId: 'approve,check',
       dueAt: new Date(Date.now() - HOUR),
     });
-    await instanceRow({
-      processId,
-      version: 2,
-      instanceId: '3',
-      currentStepId: 'approve',
-      dueAt: new Date(Date.now() + HOUR),
-    });
-    await instanceRow({ processId, version: 2, instanceId: '4', currentStepId: 'approve', status: 'completed' });
-    await instanceRow({ processId, version: 1, instanceId: '5', currentStepId: 'approve' });
 
     const agent = await root();
+    const before = Date.now();
     const res = await diagram(agent, { processId });
     expect(res.status).toBe(200);
     const data = res.body.data;
@@ -162,8 +157,11 @@ describe('bpm process page', () => {
     expect(data.steps).toEqual({
       approve: { active: 3, late: 2, incidents: 0, averageMs: 2 * HOUR },
       order: { active: 0, late: 0, incidents: 1, averageMs: null },
-      check: { active: 0, late: 1, incidents: 0, averageMs: null },
     });
+    expect(data.names).toEqual({});
+    // Late is as of the request.
+    expect(lateAsked).toHaveLength(1);
+    expect(lateAsked[0].getTime()).toBeGreaterThanOrEqual(before);
 
     // Another version: its own model and numbers. This one has no diagram.
     const first = (await diagram(agent, { processId, version: 1 })).body.data;
@@ -181,11 +179,34 @@ describe('bpm process page', () => {
       .getRepository('bpmProcesses')
       .create({ values: { builder: 'camunda', key: 'purchase_request' } });
     const processId = process.get('id');
-    await instanceRow({ processId, version: 2, instanceId: '1', currentStepId: 'approve' });
-    await instanceRow({ processId, version: 2, instanceId: '2', currentStepId: 'order', status: 'incident' });
-    await instanceRow({ processId, version: 1, instanceId: '3', currentStepId: 'approve' });
+    await instanceRow({
+      processId,
+      version: 2,
+      instanceId: '1',
+      currentStep: 'تأیید مدیر',
+      currentStepId: 'approve',
+      dueAt: new Date(Date.now() - HOUR),
+    });
+    await instanceRow({
+      processId,
+      version: 2,
+      instanceId: '2',
+      currentStep: 'ثبت سفارش',
+      currentStepId: 'order',
+      status: 'incident',
+    });
+    await instanceRow({
+      processId,
+      version: 2,
+      instanceId: '3',
+      currentStep: 'تأیید مدیر، بررسی بودجه',
+      currentStepId: 'approve,check',
+    });
+    await instanceRow({ processId, version: 2, instanceId: '4', currentStepId: 'approve', status: 'completed' });
+    await instanceRow({ processId, version: 1, instanceId: '5', currentStepId: 'approve' });
     down = true;
-    const data = (await diagram(await root(), { processId })).body.data;
+    const res = await diagram(await root(), { processId });
+    const data = res.body.data;
     expect(data).toMatchObject({
       versions: [
         { version: 2, current: true },
@@ -196,8 +217,21 @@ describe('bpm process page', () => {
       engineError: 'The BPMN engine cannot be reached: ECONNREFUSED',
     });
     expect(data.steps).toEqual({
-      approve: { active: 1, late: 0, incidents: 0, averageMs: null },
+      approve: { active: 2, late: 1, incidents: 0, averageMs: null },
       order: { active: 0, late: 0, incidents: 1, averageMs: null },
+      check: { active: 1, late: 0, incidents: 0, averageMs: null },
+    });
+    // No model to read the names from: those of the rows.
+    expect(data.names).toEqual({ approve: 'تأیید مدیر', order: 'ثبت سفارش', check: 'بررسی بودجه' });
+
+    // The failed read is in the log, under the correlation ID of the answer (STORY-093).
+    const correlationId = res.headers['x-correlation-id'];
+    expect(correlationId).toBeTruthy();
+    const logged = await app.db.getRepository('bpmEvents').findOne({ filter: { event: 'process.versions' } });
+    expect(logged.toJSON()).toMatchObject({
+      correlationId,
+      processKey: 'purchase_request',
+      status: 'error',
     });
   });
 
@@ -207,6 +241,7 @@ describe('bpm process page', () => {
       .create({ values: { builder: 'camunda', key: 'purchase_request' } });
     const processId = process.get('id');
     const waitingSince = new Date(Date.now() - 3 * HOUR);
+    await app.db.getRepository('roles').create({ values: { name: 'purchase_manager', title: 'مدیر خرید' } });
     await instanceRow({
       processId,
       version: 2,
@@ -219,7 +254,13 @@ describe('bpm process page', () => {
       waitingSince,
       dueAt: new Date(Date.now() - HOUR),
     });
-    await instanceRow({ processId, version: 2, instanceId: '2', currentStepId: 'approve,check' });
+    await instanceRow({
+      processId,
+      version: 2,
+      instanceId: '2',
+      currentStepId: 'approve,check',
+      candidateGroups: ['purchase_manager', 'gone'],
+    });
     // «approve» is not «approveFinance».
     await instanceRow({ processId, version: 2, instanceId: '3', currentStepId: 'approveFinance' });
     await instanceRow({ processId, version: 2, instanceId: '4', currentStepId: 'approve', status: 'canceled' });
@@ -242,6 +283,16 @@ describe('bpm process page', () => {
     });
     expect(first.waitingMs).toBeGreaterThanOrEqual(3 * HOUR - 1000);
     expect(first.waitingMs).toBeLessThan(3 * HOUR + 60 * 1000);
+    // No one took the second yet: the roles that may, with their titles.
+    expect(approve.items.find((row) => row.instanceId === '2')).toMatchObject({
+      assignee: null,
+      candidateGroups: [
+        { name: 'purchase_manager', title: 'مدیر خرید' },
+        { name: 'gone', title: null },
+      ],
+      waitingMs: null,
+      late: false,
+    });
     expect((await list({ step: 'check' })).items.map((row) => row.instanceId)).toEqual(['2']);
     expect((await list({})).total).toBe(3);
     const paged = await list({ pageSize: 2, page: 2 });
@@ -342,6 +393,11 @@ describe('bpm process page', () => {
     await bpm.registry.refreshEngineInstance('pi-1');
     expect(new Date(await since()).toISOString()).toBe('2026-10-27T08:05:00.000Z');
     expect(process.get('id')).toBeTruthy();
+
+    // An engine that says when the step started (Camunda 8): that time, before the task was made.
+    state = { ...base, steps: [{ id: 'approve', name: 'تأیید مدیر', startedAt: '2026-10-27T08:01:00.000Z' }] };
+    await bpm.registry.refreshEngineInstance('pi-1');
+    expect(new Date(await since()).toISOString()).toBe('2026-10-27T08:01:00.000Z');
 
     // A service task: no user task, so the time it was first seen there; the same step later keeps it.
     state = { ...base, steps: [{ id: 'order', name: 'ثبت سفارش' }], tasks: [] };
