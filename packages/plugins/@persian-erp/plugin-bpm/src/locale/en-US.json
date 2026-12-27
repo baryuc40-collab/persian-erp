@@ -200,6 +200,8 @@
   "Delete this holiday?": "Delete this holiday?",
   "The days that are not working days of the week need not be entered as holidays.": "The days that are not working days of the week need not be entered as holidays.",
   "Deadline": "Deadline",
+  "The deployed models are kept by the plugin and are read-only": "The deployed models are kept by the plugin and are read-only",
+  "Module removal": "Module removal",
   "{{count}} days": "{{count}} days",
   "{{count}} hours": "{{count}} hours",
   "Less than an hour": "Less than an hour",

@@ -34,6 +34,9 @@ export default defineCollection({
       targetKey: 'name',
     },
     { type: 'boolean', name: 'enabled', defaultValue: true },
+    // Where the process is in the menu: the schemaUid of its menu item, such as the page its requests are written on.
+    // An ERP module carries it with the process (STORY-106).
+    { type: 'string', name: 'menuSchemaUid' },
     // The deadline of each step (STORY-102), by its ID in the BPMN model or the key of the workflow's node: a duration
     // of working days and hours such as {"approve": "P2D", "check": "PT4H"}, counted on the process's calendar.
     { type: 'json', name: 'deadlines' },
