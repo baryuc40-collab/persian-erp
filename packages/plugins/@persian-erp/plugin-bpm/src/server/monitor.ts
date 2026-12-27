@@ -9,6 +9,8 @@ export const ALERT_RULES_COLLECTION = 'bpmAlertRules';
 export const ALERTS_COLLECTION = 'bpmAlerts';
 /** The in-app channel the alerts go through unless a rule names others; made on start when in-app messages are on. */
 export const ALERT_CHANNEL = 'bpm-alerts';
+/** The page of one instance (STORY-098), a tab of Settings > BPMN engine. */
+export const INSTANCE_PAGE = '/admin/settings/bpm/instances';
 // The lease of the monitoring round in a cluster.
 const MONITOR_LEASE = 'monitor';
 export const ALERT_KINDS = ['engineDown', 'worker', 'outbox', 'incident', 'overdue'] as const;
@@ -353,7 +355,8 @@ export class BpmMonitor {
       jobId: incident.jobId,
       type: incident.type,
       createdAt: incident.createdAt,
-      link: null,
+      // The instance page (STORY-098), which finds the row by the engine's instance.
+      link: `${INSTANCE_PAGE}?builder=camunda&instanceId=${encodeURIComponent(incident.instanceId)}`,
     }));
   }
 

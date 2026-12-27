@@ -10,6 +10,7 @@ import {
 } from '../client-v2/RequestBlockModels';
 import { BPM_SETTINGS_KEY, BpmSettings } from './BpmSettings';
 import { ConnectMenuPage } from './ConnectMenuPage';
+import { InstancesPage } from './InstancePage';
 import { MonitorPage } from './MonitorPage';
 import { WorkingCalendarPage } from './WorkingCalendarPage';
 
@@ -36,6 +37,12 @@ export class PluginBpmClient extends Plugin {
       title: `{{t("Monitoring and alerts", { ns: "${pkg.name}" })}}`,
       Component: () => <MonitorPage api={this.app.apiClient} />,
       aclSnippet: 'pm.bpm',
+    });
+    // The process instances and the page of one instance (STORY-098), behind the snippet «manage instances».
+    this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.instances`, {
+      title: `{{t("Process instances", { ns: "${pkg.name}" })}}`,
+      Component: () => <InstancesPage api={this.app.apiClient} />,
+      aclSnippet: 'pm.bpm.instances',
     });
     // The working calendar and holidays of task deadlines (STORY-102), the third tab.
     this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.calendar`, {
