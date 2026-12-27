@@ -22,9 +22,9 @@
     <bpmn:exclusiveGateway id="gw" />
     <bpmn:sequenceFlow id="yes" sourceRef="gw" targetRef="gwFinance"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${approved}</bpmn:conditionExpression></bpmn:sequenceFlow>
     <bpmn:sequenceFlow id="no" sourceRef="gw" targetRef="reject"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${!approved}</bpmn:conditionExpression></bpmn:sequenceFlow>
-    <bpmn:exclusiveGateway id="gwFinance" />
-    <bpmn:sequenceFlow id="needsFinance" sourceRef="gwFinance" targetRef="approveFinance"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${needsFinance}</bpmn:conditionExpression></bpmn:sequenceFlow>
-    <bpmn:sequenceFlow id="skipFinance" sourceRef="gwFinance" targetRef="order"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${!needsFinance}</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:exclusiveGateway id="gwFinance" default="needsFinance" />
+    <bpmn:sequenceFlow id="needsFinance" sourceRef="gwFinance" targetRef="approveFinance" />
+    <bpmn:sequenceFlow id="skipFinance" sourceRef="gwFinance" targetRef="order"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${execution.getVariable('needsFinance') == false}</bpmn:conditionExpression></bpmn:sequenceFlow>
     <bpmn:userTask id="approveFinance" name="تأیید مالی" operaton:candidateGroups="purchase_finance">
       <bpmn:extensionElements>
         <operaton:formData>

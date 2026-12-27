@@ -33,6 +33,8 @@ export interface TaskRow {
   processName: string | null;
   businessKey: string | null;
   created: string;
+  /** When it is due, an ISO date in UTC; null when it has no deadline. */
+  dueAt: string | null;
   record: TaskRecord | null;
 }
 
@@ -79,6 +81,14 @@ export class TaskInbox {
     return record ? { collection, record, name, id } : null;
   }
 
+  // The plugin's deadline on the working calendar when the task's process gives its step one (STORY-102), else the
+  // engine's due date. The registry writes the same deadline to the engine a few seconds after the task is made.
+  private async dueAt(task: UserTask) {
+    const process = await this.plugin.registry.processOf('camunda', task.processKey);
+    const due = await this.plugin.deadlines.deadline(process, task.taskKey, task.created);
+    return due ? due.toISOString() : task.dueAt ?? null;
+  }
+
   private async summary(task: UserTask): Promise<TaskRow> {
     const found = await this.findRecord(task.businessKey);
     let record: TaskRecord | null = null;
@@ -99,6 +109,7 @@ export class TaskInbox {
       processName: task.processName,
       businessKey: task.businessKey,
       created: task.created,
+      dueAt: await this.dueAt(task),
       record,
     };
   }

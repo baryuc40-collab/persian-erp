@@ -1,4 +1,5 @@
 {
+  "Download failed": "دریافت پشتیبان ناموفق بود",
   "Are you sure you want to create new backup": "آیا مطمئن هستید که می‌خواهید یک پشتیبان جدید ایجاد کنید؟",
   "Are you sure you want to create new backup?": "آیا مطمئن هستید که می‌خواهید پشتیبان جدیدی ایجاد کنید؟",
   "Automatic backup": "پشتیبان‌گیری خودکار",
@@ -27,6 +28,10 @@
   "ERROR_RESTORING_BACKUP": "خطا در بازیابی پشتیبان: {{detail}}",
   "ERROR_SAVING_MEATADATA": "خطا در ذخیره‌ی فراداده: {{detail}}",
   "ERROR_TRIGGERING_BACKUP": "خطا در پشتیبان‌گیری: {{detail}}",
+  "ERROR_PG_SAFETY_BACKUP_VERSION_UNKNOWN": "پیش از ساختن پشتیبان بازگشت، نسخه‌ی pg_dump محلی و سرور PostgreSQL مقصد بررسی نشد.",
+  "ERROR_PG_SAFETY_BACKUP_VERSION": "pg_dump {{localDumpMajor}} محلی نمی‌تواند از PostgreSQL {{serverMajor}} پشتیبان بگیرد. پیش از بازیابی، pg_dump {{serverMajor}} یا بالاتر را نصب کنید.",
+  "ERROR_PG_RESTORE_VERSION_UNKNOWN": "سازگاری پشتیبان PostgreSQL بررسی نشد. پشتیبان باید نسخه‌ی معتبری از pg_dump را ثبت کرده باشد و pg_restore نیز نسخه‌ی معتبری برگرداند.",
+  "ERROR_PG_RESTORE_VERSION_MISMATCH": "این پشتیبان با pg_dump {{backupClientVersion}} ساخته شده که از pg_restore {{restoreClientVersion}} جدیدتر است. پیش از بازیابی، pg_restore {{backupClientVersion}} یا بالاتر را نصب کنید.",
   "ERROR_UPLOADING_FILES": "خطا در بارگذاری فایل‌ها: {{detail}}",
   "FILE_NOT_FOUND": "فایل {{detail}} یافت نشد",
   "File size": "اندازه‌ی فایل",

@@ -468,9 +468,18 @@ export class BpmMonitor {
     return new Map<AlertKind, Row>(rows.map((row: Row) => [row.get('kind'), row]));
   }
 
+  /**
+   * A limit of the rule, or the default of its kind when it is empty or not a whole number of 1 or more. Number(null)
+   * is 0, and a limit of 0 would fire at once: an empty outbox would be "0 items wait in the outbox".
+   */
+  private limit(rule: Row, name: 'minutes' | 'count', fallback: number) {
+    const raw = rule.get(name);
+    const value = raw === null || raw === undefined ? NaN : Number(raw);
+    return Number.isInteger(value) && value >= 1 ? value : fallback;
+  }
+
   private minutes(rule: Row, kind: AlertKind) {
-    const value = Number(rule.get('minutes'));
-    return Number.isFinite(value) && value >= 0 ? value : DEFAULT_RULES[kind].minutes ?? 0;
+    return this.limit(rule, 'minutes', DEFAULT_RULES[kind].minutes ?? 0);
   }
 
   private async conditions(kind: AlertKind, rule: Row, now: Date): Promise<Conditions> {
@@ -532,7 +541,7 @@ export class BpmMonitor {
       case 'outbox': {
         const outbox = await this.outboxState();
         const minutes = this.minutes(rule, kind);
-        const count = Number(rule.get('count')) || DEFAULT_RULES.outbox.count;
+        const count = this.limit(rule, 'count', DEFAULT_RULES.outbox.count ?? 0);
         const age = outbox.oldestPendingAt ? now.getTime() - new Date(outbox.oldestPendingAt).getTime() : 0;
         if (outbox.pending <= count && age < minutes * MINUTE_MS) return { items: [] };
         return {

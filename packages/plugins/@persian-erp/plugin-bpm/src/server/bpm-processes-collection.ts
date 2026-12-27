@@ -31,6 +31,11 @@ export default defineCollection({
       targetKey: 'name',
     },
     { type: 'boolean', name: 'enabled', defaultValue: true },
+    // The deadline of each step (STORY-102), by its ID in the BPMN model or the key of the workflow's node: a duration
+    // of working days and hours such as {"approve": "P2D", "check": "PT4H"}, counted on the process's calendar.
+    { type: 'json', name: 'deadlines' },
+    // The working calendar of the deadlines; the default calendar when it is empty.
+    { type: 'belongsTo', name: 'calendar', target: 'bpmCalendars', foreignKey: 'calendarId', onDelete: 'SET NULL' },
     { type: 'hasMany', name: 'instances', target: 'bpmInstances', foreignKey: 'processId' },
   ],
   indexes: [{ unique: true, fields: ['builder', 'key'] }],

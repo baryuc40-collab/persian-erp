@@ -2,6 +2,7 @@ import { Plugin } from '@nocobase/client-v2';
 import React from 'react';
 import { BPM_SETTINGS_KEY, BpmSettings } from '../client/BpmSettings';
 import { MonitorPage } from '../client/MonitorPage';
+import { WorkingCalendarPage } from '../client/WorkingCalendarPage';
 import { BpmTaskInboxBlockModel } from './TaskInboxBlockModel';
 
 const START_INSTRUCTION = 'bpm-start';
@@ -29,6 +30,13 @@ export class PluginBpmClientV2 extends Plugin {
       key: 'monitor',
       title: this.t('Monitoring and alerts'),
       Component: () => <MonitorPage api={this.app.apiClient} />,
+    });
+    // The working calendar and holidays of task deadlines (STORY-102), as a third tab.
+    this.pluginSettingsManager.addPageTabItem({
+      menuKey: BPM_SETTINGS_KEY,
+      key: 'calendar',
+      title: this.t('Working calendar'),
+      Component: () => <WorkingCalendarPage api={this.app.apiClient} />,
     });
 
     const workflow = (this.app.pm.get('workflow') || this.app.pm.get('@nocobase/plugin-workflow')) as

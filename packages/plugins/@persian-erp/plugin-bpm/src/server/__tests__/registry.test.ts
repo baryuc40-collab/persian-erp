@@ -21,8 +21,10 @@ const engineState = (instanceId: string, more: Partial<InstanceState> = {}): Ins
     {
       id: 't-1',
       name: 'تأیید مدیر',
+      taskKey: 'approve',
       assignee: null,
       candidateGroups: ['purchase_manager'],
+      created: '2026-10-27T08:00:00.000Z',
       dueAt: '2026-10-30T08:00:00.000Z',
     },
   ],

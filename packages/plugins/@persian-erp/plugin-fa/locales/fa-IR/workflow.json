@@ -71,6 +71,8 @@
   "Continue when \"Yes\"": "ادامه در صورت «بله»",
   "Continue when disabled or upgraded": "ادامه پس از غیرفعال‌سازی یا ارتقا",
   "Control": "کنترل",
+  "Copying workflow…": "در حال کپی گردش‌کار…",
+  "Copying version…": "در حال کپی نسخه…",
   "Copy to new version": "کپی به نسخه‌ی جدید",
   "Create record": "ایجاد رکورد",
   "Current time": "زمان جاری",
@@ -319,5 +321,8 @@
   "This action will remove invalid variable references, otherwise the workflow cannot run correctly.": "این کار ارجاع‌های نامعتبر متغیر را حذف می‌کند؛ در غیر این صورت گردش‌کار نمی‌تواند درست اجرا شود.",
   "Failed to paste node": "جای‌گذاری نود ناموفق بود",
   "Available in the classic UI for now": "فعلاً در رابط کاربری کلاسیک در دسترس است",
+  "Loaded {{loaded}} of {{total}} jobs": "{{loaded}} از {{total}} سابقه‌ی اجرای نود بارگذاری شد",
+  "Failed to load jobs": "بارگذاری سوابق اجرای نودها ناموفق بود",
+  "Retry loading jobs": "بارگذاری دوباره‌ی سوابق اجرا",
   "Enabled": "فعال"
 }

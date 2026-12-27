@@ -1,4 +1,6 @@
 {
+  "Invalid system permission": "دسترسی سیستمی نامعتبر است",
+  "Role not found": "نقش یافت نشد",
   "Accessible": "قابل دسترسی",
   "Allow access": "اجازه‌ی دسترسی",
   "Allow roles union": "اجازه‌ی ترکیب نقش‌ها",

@@ -1,4 +1,7 @@
+import http from 'http';
+import { AddressInfo } from 'net';
 import { createMockServer, MockServer } from '@nocobase/test';
+import { Camunda8Engine } from '../camunda8';
 import { BpmEngine, FormField, UserTask, Variables } from '../engine';
 import PluginBpmServer from '../plugin';
 
@@ -18,6 +21,7 @@ const task = (id: string, extra: Partial<UserTask> = {}): UserTask => ({
   assignee: null,
   candidateGroups: ['purchase_manager'],
   created: '2026-10-14T08:00:00.000Z',
+  dueAt: null,
   ...extra,
 });
 
@@ -135,6 +139,25 @@ describe('bpm task inbox', () => {
     expect(asked[0]).toEqual({ candidateGroups: ['purchase_manager'], assignee: manager.id });
   });
 
+  it('gives a task the deadline of its step in working days when its process has one, else the engine’s (STORY-102)', async () => {
+    tasks = [
+      task('t1', { dueAt: '2026-10-16T08:00:00.000Z' }),
+      task('t2', { taskKey: 'check', dueAt: '2026-10-15T08:00:00.000Z' }),
+      task('t3', { processKey: 'leave_request' }),
+    ];
+    await app.db.getRepository('bpmProcesses').create({
+      values: { builder: 'camunda', key: 'purchase_request', title: 'درخواست خرید', deadlines: { approve: 'P2D' } },
+    });
+    const { agent } = await login(['purchase_manager']);
+    const res = await agent.resource('bpmTasks').list();
+    // Made on Wednesday 14 October 2026 at 11:30 in Tehran: two working days later is Sunday, past Thursday and Friday.
+    expect(res.body.data.map((t) => [t.id, t.dueAt])).toEqual([
+      ['t1', '2026-10-18T08:00:00.000Z'],
+      ['t2', '2026-10-15T08:00:00.000Z'],
+      ['t3', null],
+    ]);
+  });
+
   it('shows the task with its form and the fields of its record, but not hidden ones', async () => {
     const { agent } = await login(['purchase_manager']);
     const res = await agent.resource('bpmTasks').get({ filterByTk: 't1' });
@@ -177,5 +200,51 @@ describe('bpm task inbox', () => {
     expect((await agent.resource('bpmTasks').complete({ filterByTk: 't1', values: { approved: true } })).status).toBe(
       404,
     );
+  });
+
+  it('hides a task completed in the inbox while the search of Camunda 8 still has it (decision 0008)', async () => {
+    // Camunda 8's searches read its secondary storage, which follows a completion by a second or two; this stand-in of
+    // its REST API never catches up.
+    const key = '2251799813688841';
+    const row = {
+      userTaskKey: key,
+      name: 'تأیید مدیر',
+      elementId: 'approve',
+      processDefinitionId: 'purchase_request',
+      processName: 'درخواست خرید',
+      processDefinitionKey: '2251799813685249',
+      processInstanceKey: '2251799813688830',
+      businessId: 'purchase_requests:1',
+      candidateGroups: ['purchase_manager'],
+      state: 'CREATED',
+      creationDate: '2026-12-14T08:00:00.000Z',
+    };
+    const calls: string[] = [];
+    const server = http.createServer((req, res) => {
+      calls.push(`${req.method} ${req.url}`);
+      const answer = (status: number, body?: unknown) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(body === undefined ? '' : JSON.stringify(body));
+      };
+      if (req.url === '/v2/user-tasks/search') return answer(200, { items: [row], page: { totalItems: 1 } });
+      if (req.url === `/v2/user-tasks/${key}`) return answer(200, row);
+      if (req.url === `/v2/user-tasks/${key}/completion`) return answer(204);
+      answer(404, { title: 'NOT_FOUND', detail: `${req.url} not found` });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const bpm = app.pm.get(PluginBpmServer) as PluginBpmServer;
+      bpm.createEngine = (settings) => new Camunda8Engine(settings);
+      process.env.BPM_ENGINE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const { agent } = await login(['purchase_manager']);
+      expect((await agent.resource('bpmTasks').list()).body.data.map((t) => t.id)).toEqual([key]);
+      expect((await agent.resource('bpmTasks').complete({ filterByTk: key, values: {} })).status).toBe(200);
+      expect(calls).toContain(`POST /v2/user-tasks/${key}/completion`);
+      // The next requests use the adapter that completed the task, which knows to leave it out.
+      expect((await agent.resource('bpmTasks').list()).body.data).toEqual([]);
+      expect((await agent.resource('bpmTasks').get({ filterByTk: key })).status).toBe(404);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });

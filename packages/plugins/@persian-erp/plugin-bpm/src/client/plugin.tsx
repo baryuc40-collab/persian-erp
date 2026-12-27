@@ -5,6 +5,7 @@ import pkg from '../../package.json';
 import { BpmTaskInboxBlockModel } from '../client-v2/TaskInboxBlockModel';
 import { BPM_SETTINGS_KEY, BpmSettings } from './BpmSettings';
 import { MonitorPage } from './MonitorPage';
+import { WorkingCalendarPage } from './WorkingCalendarPage';
 
 const START_INSTRUCTION = 'bpm-start';
 const MESSAGE_INSTRUCTION = 'bpm-message';
@@ -12,16 +13,28 @@ const SERVICE_TASK_TRIGGER = 'bpm-service-task';
 
 export class PluginBpmClient extends Plugin {
   async load() {
+    // The settings entry only holds its tabs: with no Component of its own it renders the Outlet that shows the
+    // current tab, as plugin-ai does. A Component here would have no Outlet, so the tabs would never be shown.
     this.app.pluginSettingsManager.add(BPM_SETTINGS_KEY, {
       icon: 'ApartmentOutlined',
+      title: `{{t("BPMN engine", { ns: "${pkg.name}" })}}`,
+      aclSnippet: 'pm.bpm',
+    });
+    this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.index`, {
       title: `{{t("BPMN engine", { ns: "${pkg.name}" })}}`,
       Component: () => <BpmSettings api={this.app.apiClient} />,
       aclSnippet: 'pm.bpm',
     });
-    // The monitoring and alerts page (STORY-099), nested under the same settings entry.
+    // The monitoring and alerts page (STORY-099), the second tab of the same settings entry.
     this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.monitor`, {
       title: `{{t("Monitoring and alerts", { ns: "${pkg.name}" })}}`,
       Component: () => <MonitorPage api={this.app.apiClient} />,
+      aclSnippet: 'pm.bpm',
+    });
+    // The working calendar and holidays of task deadlines (STORY-102), the third tab.
+    this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.calendar`, {
+      title: `{{t("Working calendar", { ns: "${pkg.name}" })}}`,
+      Component: () => <WorkingCalendarPage api={this.app.apiClient} />,
       aclSnippet: 'pm.bpm',
     });
 

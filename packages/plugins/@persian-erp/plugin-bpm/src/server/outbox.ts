@@ -318,12 +318,17 @@ export class BpmOutbox {
       });
       return unreachable(sent.error) ? 'unreachable' : 'retry';
     }
-    const error = expired
-      ? await this.bpm.translate('No instance waited for the message {{name}} of {{businessKey}} in time', {
-          name: (item as MessageItem).name,
-          businessKey: item.businessKey,
-        })
-      : sent.message;
+    // A message stopped by its time to live says what kept it: no instance waiting for it, or the engine's own error
+    // until then, such as the engine being away; any other failure keeps its own message.
+    const error =
+      sent.retry && expired
+        ? await this.bpm.translate(
+            sent.error instanceof BpmEngineError && sent.error.code === NOT_WAITING
+              ? 'No instance waited for the message {{name}} of {{businessKey}} in time'
+              : 'The message {{name}} of {{businessKey}} could not be sent in time: {{error}}',
+            { name: (item as MessageItem).name, businessKey: item.businessKey, error: sent.message },
+          )
+        : sent.message;
     await this.repository.update({ filterByTk: id, values: { status: 'failed', attempts, lastError: error } });
     await this.bpm.events.note('outbox.failed', { ...this.fields(item), detail: { outboxId: id, attempts, error } });
     await this.finishJob(row, JOB_STATUS.FAILED, { ...base, error });
