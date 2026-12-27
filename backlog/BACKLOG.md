@@ -27,3 +27,4 @@
 | [EPIC-019](epics/EPIC-019-inventory-module/epic.md) | ماژول مرجع انبار | 5 | in-progress |
 | [EPIC-020](epics/EPIC-020-purchasing-module/epic.md) | ماژول مرجع سفارش خرید | 5 | in-progress |
 | [EPIC-021](epics/EPIC-021-process-platform/epic.md) | سکوی فرایند: طراحی، مدیریت و پایش فرایند در NocoBase | 6 | in-progress |
+| [EPIC-022](epics/EPIC-022-infra-additions/epic.md) | افزودنی‌های زیرساخت: وابستگی‌ها، پشتیبان، آزمون ارتقا، سند ایرانی، پیامک و پایش | 4 | draft |
