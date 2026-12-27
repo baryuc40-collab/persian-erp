@@ -708,9 +708,20 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
   }, 300000);
 
   it('sends no reminder for a task done before its time (STORY-108)', async () => {
-    await engine.start('purchase_request', key(33), { recordId: 33, needsFinance: false, reminderAfter: 'PT5S' });
+    // Time enough for Camunda 8's searches to show the task, so it is always done before the reminder is due.
+    const dueAt = Date.now() + 15000;
+    const { instanceId } = await engine.start('purchase_request', key(33), {
+      recordId: 33,
+      needsFinance: false,
+      reminderAfter: 'PT15S',
+    });
     await engine.completeUserTask((await openTask(key(33))).id, { approved: false });
-    await new Promise((resolve) => setTimeout(resolve, 8000));
+    expect(Date.now()).toBeLessThan(dueAt);
+    await new Promise((resolve) => setTimeout(resolve, dueAt + 3000 - Date.now()));
+    // Only the rejection is left to run: the timer went away with its task.
+    await later(async () =>
+      expect((await engine.getInstance(instanceId)).steps.map((step) => step.id)).toEqual(['reject']),
+    );
     expect(
       (await engine.fetchServiceTasks('test-worker', [{ name: 'purchase-remind', lockMs: 1000 }], 10)).filter(
         (t) => t.businessKey === key(33),

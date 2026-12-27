@@ -287,7 +287,9 @@ async function workflow(values, node) {
     [1, `${KEY}_manager`],
     [0, `${KEY}_finance`],
   ]) {
-    // A reminder that fails to go out does not stop the process: the task is still open in the inbox.
+    // A reminder that fails to go out does not stop the process: the task is still open in the inbox. The message is a
+    // Handlebars template and in-app messages are shown as plain text, so the title goes in with three braces: with two,
+    // «مانیتور 24"» would read «مانیتور 24&quot;».
     await call(`workflows/${remindWorkflow.id}/nodes:create`, {
       type: 'notification',
       title: `یادآوری به ${role === `${KEY}_manager` ? 'مدیر خرید' : 'مدیر مالی'}`,
@@ -297,7 +299,7 @@ async function workflow(values, node) {
         channelName: CHANNEL,
         receivers: [{ filter: { 'roles.name': role } }],
         title: 'یادآوری درخواست خرید',
-        content: `درخواست خرید «{{$jobsMapByNodeKey.${request.key}.title}}» منتظر تأیید شماست`,
+        content: `درخواست خرید «{{{$jobsMapByNodeKey.${request.key}.title}}}» منتظر تأیید شماست`,
         ignoreFail: true,
       },
     });
@@ -386,7 +388,7 @@ async function workflow(values, node) {
   await call('erpModules:create', {
     key: KEY,
     title: 'درخواست خرید',
-    version: '2.2.0',
+    version: '2.2.1',
     description: 'درخواست خرید در فرایند BPMN (اپیک ۰۱۶): تأیید مدیر، و برای درخواست‌های بالای سقف هم تأیید مالی؛ درخواست‌دهنده می‌تواند پیش از تصمیم لغو کند. پس از سفارش، انباردار تحویل را تأیید می‌کند و تحویل ناقص یا معیوب به پیگیری مدیر خرید برمی‌گردد. تأییدی که دو روز معطل بماند، به تأییدکننده یادآوری می‌شود. به پلاگین موتور BPMN با Camunda 8 نیاز دارد؛ مدل فرایند و فرم‌هایش همراه ماژول‌اند و ورود ماژول آن‌ها را مستقر می‌کند.',
     groupSchemaUid: group.schemaUid,
   });
