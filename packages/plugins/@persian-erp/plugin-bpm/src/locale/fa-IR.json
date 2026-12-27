@@ -199,5 +199,7 @@
   "No holidays are entered for the year": "برای این سال تعطیلی ثبت نشده است",
   "Delete this holiday?": "این تعطیل حذف شود؟",
   "The days that are not working days of the week need not be entered as holidays.": "روزهایی را که در هفته‌ی کاری نیستند لازم نیست تعطیل ثبت کنید.",
-  "Deadline": "مهلت"
+  "Deadline": "مهلت",
+  "The deployed models are kept by the plugin and are read-only": "مدل‌های مستقرشده را خود پلاگین نگه می‌دارد و فقط‌خواندنی‌اند",
+  "Module removal": "حذف ماژول"
 }

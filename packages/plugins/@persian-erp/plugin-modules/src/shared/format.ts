@@ -28,6 +28,8 @@ export interface ModuleRequires {
   notificationChannels?: string[];
   /** Other modules whose collections this one uses, by key, with the lowest version that works; absent when none. */
   modules?: Record<string, string>;
+  /** The builders of the module's processes (STORY-106): nocobase, camunda; absent when it has none. */
+  processBuilders?: string[];
   models: string[];
 }
 
@@ -74,6 +76,28 @@ export interface ModuleRole {
   [key: string]: unknown;
 }
 
+/**
+ * A process of the module (STORY-106): a row of bpmProcesses of plugin-bpm. A NocoBase process runs one of the
+ * module's workflows, by its key; a BPMN process carries its model and the Camunda forms the model links to.
+ */
+export interface ModuleProcess {
+  builder: 'nocobase' | 'camunda';
+  key: string;
+  title: string;
+  category: string | null;
+  description: string;
+  enabled: boolean;
+  /** The deadline of each step, such as {"approve": "P2D"} (STORY-102). */
+  deadlines: Record<string, string>;
+  /** The module roles that may start it. */
+  startRoles: string[];
+  /** The ref of the module's menu item the process is on; null when it is on none. */
+  menu: string | null;
+  /** The version of the model on the install it was exported from; for the record, the engine gives its own. */
+  version: number | null;
+  model?: { files: { name: string; content: string }[] };
+}
+
 export interface ModuleFile {
   format: typeof MODULE_FORMAT;
   formatVersion: number;
@@ -88,6 +112,8 @@ export interface ModuleFile {
   flowModelTemplateUsages: { templateUid: string; modelUid: string }[];
   workflows: ModuleWorkflow[];
   roles: ModuleRole[];
+  /** Absent when the module has no process; an optional key, so the format version stays 1. */
+  bpmProcesses?: ModuleProcess[];
   data?: Record<string, Record<string, unknown>[]>;
 }
 

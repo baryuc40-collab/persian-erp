@@ -426,6 +426,18 @@ export class OperatonEngine implements BpmEngine {
     return row ? this.incident(row) : null;
   }
 
+  async cancelInstance(instanceId: string, reason: string) {
+    const query = new URLSearchParams({ deleteReason: reason, skipCustomListeners: 'true', skipIoMappings: 'true' });
+    try {
+      await this.call('DELETE', `/process-instance/${encodeURIComponent(instanceId)}?${query}`);
+      return { canceled: true };
+    } catch (error) {
+      // Gone, or ended meanwhile: nothing is left to cancel.
+      if (error instanceof BpmEngineError && error.status === 404) return { canceled: false };
+      throw error;
+    }
+  }
+
   // New retries resolve the incident of a failed external task or job; Operaton has no other retry.
   async retryIncident(incident: EngineIncident, retries: number) {
     const path =

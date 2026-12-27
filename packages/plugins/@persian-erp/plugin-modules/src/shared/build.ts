@@ -5,6 +5,7 @@ import {
   emptyRefs,
   ModuleFile,
   ModuleInfo,
+  ModuleProcess,
   ModuleRole,
   ModuleRoute,
   ModuleWorkflow,
@@ -29,6 +30,7 @@ export interface ModuleRecords {
   workflows: Row[]; // current versions, each with its nodes in `nodes`
   roles: Row[]; // each with `resources` (with `actions`), `scopes` and `routeIds`
   otherModules?: { key: string; version: string }[]; // the other modules installed, which may own referenced collections
+  bpmProcesses?: Row[]; // processes of plugin-bpm, each with `menuSchemaUid` (src/server/processes.ts)
 }
 
 /** The installed module whose collections the name belongs to: the longest key that the name starts with, then `_`. */
@@ -212,6 +214,23 @@ function buildRoles(roles: Row[], collectionNames: Set<string>, refById: Map<str
   });
 }
 
+// A process names its menu item by the ref of the route, and its start roles among the module's roles.
+function buildProcesses(processes: Row[], routes: Row[], refById: Map<string, string>, roleNames: Set<string>) {
+  const refByUid = new Map<string, string>();
+  for (const route of routes) {
+    const ref = refById.get(String(route.id));
+    if (ref && route.schemaUid) refByUid.set(route.schemaUid, ref);
+  }
+  return sortBy(processes, (p) => `${p.builder}:${p.key}`).map(
+    ({ menuSchemaUid, startRoles, ...process }): ModuleProcess =>
+      ({
+        ...process,
+        startRoles: sorted((startRoles || []).filter((name: string) => roleNames.has(name))),
+        menu: (menuSchemaUid && refByUid.get(menuSchemaUid)) || null,
+      } as ModuleProcess),
+  );
+}
+
 /** Builds the module file from its records. Pure: everything it needs is in `records`. */
 export function buildModuleFile(records: ModuleRecords): ModuleFile {
   const collectionNames = new Set(records.collections.map((c) => c.name));
@@ -258,6 +277,12 @@ export function buildModuleFile(records: ModuleRecords): ModuleFile {
     new Set([...collectionNames, ...external.filter((name) => ownerOf(name, others))]),
     refById,
   );
+  const processes = buildProcesses(
+    records.bpmProcesses || [],
+    records.routes,
+    refById,
+    new Set(roles.map((role) => role.name)),
+  );
   const file: ModuleFile = {
     format: MODULE_FORMAT,
     formatVersion: MODULE_FORMAT_VERSION,
@@ -271,6 +296,7 @@ export function buildModuleFile(records: ModuleRecords): ModuleFile {
       workflowInstructions: sorted(workflows.flatMap((w) => w.nodes.map((n) => n.type))),
       ...(channels.length ? { notificationChannels: channels } : {}),
       ...(Object.keys(modules).length ? { modules: canonicalize(modules) as Record<string, string> } : {}),
+      ...(processes.length ? { processBuilders: sorted(processes.map((p) => p.builder)) } : {}),
       models: sorted(refs.models),
     },
     collections: buildCollections(records.collections),
@@ -287,6 +313,7 @@ export function buildModuleFile(records: ModuleRecords): ModuleFile {
     ),
     workflows,
     roles,
+    ...(processes.length ? { bpmProcesses: processes } : {}),
   };
   return canonicalize(file);
 }
