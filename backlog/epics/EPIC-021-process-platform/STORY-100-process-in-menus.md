@@ -2,7 +2,7 @@
 id: STORY-100
 epic: EPIC-021
 title: وصل کردن فرایند به منوها و «درخواست‌های من»
-status: in-progress
+status: done
 model: sonnet
 ---
 
@@ -63,4 +63,4 @@ model: sonnet
 ## تعریف انجام‌شده
 - [x] کد و آزمون در یک PR
 - [x] PR به این استوری لینک دارد ([#148](https://github.com/baryuc40-collab/persian-erp/pull/148))
-- [ ] بازبینی شد و ادغام شد
+- [x] بازبینی شد و ادغام شد
