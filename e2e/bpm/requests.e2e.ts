@@ -105,7 +105,13 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     [purchase?.id ?? made.processes[0], PURCHASE_MENU],
     [leave.id, LEAVE_MENU],
   ]) {
-    const result = await api.call('bpm:connectMenu', { processId, menu });
+    // The wizard names the pages in the language of whoever runs it, here Persian.
+    const res = await api.request.post('/api/bpm:connectMenu', {
+      headers: { ...api.headers, 'X-Locale': 'fa-IR' },
+      data: { processId, menu },
+    });
+    expect(res.ok(), await res.text()).toBeTruthy();
+    const result = (await res.json()).data;
     expect(result.pages.map((page) => page.result)).toEqual(['made', 'made', 'made']);
     made.groups.push(result.groupId);
   }
