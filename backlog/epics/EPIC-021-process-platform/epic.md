@@ -97,4 +97,4 @@ owner: mmsh
 | [STORY-103](STORY-103-process-designer.md) | طراحی فرایند: انتخاب سازنده و ویرایشگر BPMN داخل NocoBase | ۳ | todo |
 | [STORY-104](STORY-104-properties-panel.md) | پنل ویژگی‌های فارسی و آگاه از NocoBase | ۳ | todo |
 | [STORY-105](STORY-105-versions-migration.md) | نسخه‌ها و انتقال نمونه‌ها | ۳ | todo |
-| [STORY-106](STORY-106-process-in-modules.md) | فرایند در ماژول ERP | ۳ | todo |
+| [STORY-106](STORY-106-process-in-modules.md) | فرایند در ماژول ERP | ۳ | in-progress |

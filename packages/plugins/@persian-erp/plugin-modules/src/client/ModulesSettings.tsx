@@ -48,6 +48,8 @@ export interface UpgradePlan {
   routes: { added: string[]; updated: string[]; removed: string[] };
   workflows: { added: string[]; revised: string[]; disabled: string[] };
   roles: { added: string[]; updated: string[]; kept: string[] };
+  /** Absent in the answer of a server from before STORY-106. */
+  processes?: { added: string[]; updated: string[]; redeployed: string[]; disabled: string[] };
 }
 
 export interface ImportPreview {
@@ -116,6 +118,20 @@ export const ModuleContents = ({ summary }: { summary: ModuleSummary }) => {
       <Descriptions.Item label={t('Roles')}>
         {names(summary.roles.map((r) => title(r.title) || r.name))}
       </Descriptions.Item>
+      {!!summary.processes?.length && (
+        <Descriptions.Item label={t('Processes')}>
+          {names(
+            summary.processes.map(
+              (p) =>
+                `${p.title || p.key} (${
+                  p.builder === 'camunda'
+                    ? t('BPMN, version {{version}}', { version: p.version ?? '-' })
+                    : t('NocoBase workflow')
+                })`,
+            ),
+          )}
+        </Descriptions.Item>
+      )}
       {!!summary.requiredModules?.length && (
         <Descriptions.Item label={t('Required modules')}>
           {names(summary.requiredModules.map((m) => t('{{key}} version {{version}} or later', m)))}
@@ -148,6 +164,10 @@ export const UpgradePlanView = ({ plan }: { plan: UpgradePlan }) => {
     [t('New workflows'), plan.workflows.added, 'green'],
     [t('Workflows with a new version'), plan.workflows.revised],
     [t('Disabled workflows'), plan.workflows.disabled, 'red'],
+    [t('New processes'), plan.processes?.added || [], 'green'],
+    [t('Updated processes'), plan.processes?.updated || []],
+    [t('Processes with a new model version'), plan.processes?.redeployed || []],
+    [t('Disabled processes'), plan.processes?.disabled || [], 'red'],
     [t('New roles'), plan.roles.added, 'green'],
     [t('Updated roles'), plan.roles.updated],
     [t('Kept, not in the new version'), [...plan.collections.kept, ...plan.fields.kept, ...plan.roles.kept], 'orange'],
@@ -224,6 +244,9 @@ export interface RemovalPlan {
   workflows: { key: string; title: string; versions: number }[];
   roles: { name: string; title: string; users: number }[];
   dependents?: { key: string; title: string }[];
+  /** Its processes with their open instances, which the removal cancels (STORY-106). */
+  processes?: { builder: string; key: string; title: string; open: number }[];
+  engineError?: string | null;
 }
 
 /** Deletes a module after showing what goes and asking for its key, which the server checks again. */
@@ -312,7 +335,32 @@ export const DeleteModule = ({
             <Descriptions.Item label={t('Roles')}>
               {lines(plan.roles.map((r) => `${title(r.title) || r.name}: ${t('{{count}} users', { count: r.users })}`))}
             </Descriptions.Item>
+            {!!plan.processes?.length && (
+              <Descriptions.Item label={t('Processes')}>
+                {lines(
+                  plan.processes.map(
+                    (p) => `${title(p.title) || p.key}: ${t('{{count}} open instances', { count: p.open })}`,
+                  ),
+                )}
+              </Descriptions.Item>
+            )}
           </Descriptions>
+          {plan.processes?.some((p) => p.open > 0) && (
+            <Alert
+              type="warning"
+              showIcon
+              message={t('Open instances of its processes are canceled with the reason «Module removal».')}
+            />
+          )}
+          {plan.engineError && (
+            <Alert
+              type="info"
+              showIcon
+              message={t('The BPMN engine could not be asked, so the counts come from the process instance table: {{reason}}', {
+                reason: plan.engineError,
+              })}
+            />
+          )}
           {plan.dependents?.length ? (
             <Alert
               type="error"
