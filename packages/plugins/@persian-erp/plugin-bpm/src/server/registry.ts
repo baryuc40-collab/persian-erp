@@ -290,6 +290,7 @@ export class BpmRegistry {
       status,
       currentStep: node ? node.get('title') || node.get('type') : null,
       currentStepId: node ? node.get('key') : null,
+      waitingSince: job ? job.get('createdAt') : null,
       assigneeId: assignees[0] ?? null,
       candidateGroups: null,
       dueAt: due,
@@ -359,6 +360,7 @@ export class BpmRegistry {
     const [collection, recordId] = splitBusinessKey(state.businessKey);
     const task = state.tasks[0];
     const dues = state.tasks.map((t) => t.dueAt).filter(Boolean) as string[];
+    const created = state.tasks.map((t) => t.created).filter(Boolean) as string[];
     return {
       processId: process.get('id'),
       processKey: state.processKey,
@@ -369,6 +371,8 @@ export class BpmRegistry {
       status: state.status,
       currentStep: state.steps.map((step) => step.name || step.id).join('، ') || null,
       currentStepId: state.steps.map((step) => step.id).join(',') || null,
+      // A step with no user task, such as a service task, takes the time the plugin first saw it there (in upsert).
+      waitingSince: created.length ? created.sort()[0] : undefined,
       assigneeId: userIdOf(task?.assignee),
       candidateGroups: state.tasks.length ? [...new Set(state.tasks.flatMap((t) => t.candidateGroups))] : null,
       dueAt: dues.length ? dues.sort()[0] : null,
@@ -387,6 +391,7 @@ export class BpmRegistry {
       async () => {
         const now = new Date();
         const row = await this.instances.findOne({ filter: { builder, instanceId } });
+        values = this.withWaitingSince(row, values, now);
         if (!row) {
           const created = await this.instances.create({ values: { ...values, builder, instanceId, syncedAt: now } });
           if (event) await this.log(event, instanceId, values, { created: true });
@@ -394,6 +399,10 @@ export class BpmRegistry {
         }
         const changed = TRACKED.filter((field) => field in values && !same(row.get(field), values[field]));
         const update = Object.fromEntries(changed.map((field) => [field, values[field]]));
+        // The time it waits since follows the step and is not a change of its own in the log.
+        if ('waitingSince' in values && !same(row.get('waitingSince'), values.waitingSince)) {
+          update.waitingSince = values.waitingSince;
+        }
         await this.instances.update({ filterByTk: row.get('id'), values: { ...update, syncedAt: now } });
         if (event && changed.length) {
           await this.log(event, instanceId, values, {
@@ -405,6 +414,20 @@ export class BpmRegistry {
       },
       30 * 1000,
     );
+  }
+
+  /**
+   * Since when an instance waits at its step: what its source says, else the time it waited there already when the step
+   * stays the same, else now (or its start, for an instance first seen there). Nothing when no step is given.
+   */
+  private withWaitingSince(row: Row | null, values: Values, now: Date): Values {
+    if (!('currentStepId' in values) || values.waitingSince !== undefined) return values;
+    let waitingSince: unknown = null;
+    if (values.currentStepId) {
+      const kept = row && same(row.get('currentStepId'), values.currentStepId) ? row.get('waitingSince') : null;
+      waitingSince = kept ?? (row ? now : values.startedAt ?? now);
+    }
+    return { ...values, waitingSince };
   }
 
   private async log(event: string, instanceId: string, values: Values, detail: Record<string, unknown>) {

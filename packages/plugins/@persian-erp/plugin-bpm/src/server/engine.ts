@@ -97,6 +97,21 @@ export interface EngineIncident {
   createdAt: string | null;
 }
 
+/** What runs at one element of a process version now (STORY-097): instances waiting there, and open incidents. */
+export interface ElementCount {
+  elementId: string;
+  active: number;
+  incidents: number;
+}
+
+/** How long one element of a process version took, over the element instances that ended since a time (STORY-097). */
+export interface ElementDuration {
+  elementId: string;
+  /** The finished element instances it counts. */
+  count: number;
+  averageMs: number;
+}
+
 export interface BpmEngine {
   version(): Promise<string>;
   deploy(
@@ -105,6 +120,17 @@ export interface BpmEngine {
   ): Promise<{ id: string; processes: ProcessDefinition[] }>;
   /** The latest version of each process. */
   listProcesses(): Promise<ProcessDefinition[]>;
+  /** Every deployed version of a process, by its ID in the model, newest first (STORY-097). */
+  listVersions(processKey: string): Promise<ProcessDefinition[]>;
+  /** The BPMN XML of a process definition, by the definition's ID. */
+  getModel(definitionId: string): Promise<string>;
+  /**
+   * Where the running instances of a process definition are: for each element with any, how many wait there and how
+   * many incidents are open there. Camunda 8 gives these from statistics/element-instances, as Operate shows them.
+   */
+  elementCounts(definitionId: string): Promise<ElementCount[]>;
+  /** The average time of each element of a process definition, over the element instances that ended since then. */
+  elementDurations(definitionId: string, since: Date): Promise<ElementDuration[]>;
   /**
    * Starts a process for a business key, or returns the instance already running for it. The instance ID is null when
    * the engine refused a second instance but does not list the first one yet.
@@ -171,4 +197,27 @@ export class BpmEngineError extends Error {
   constructor(message: string, public values: Record<string, unknown> = {}, public status?: number) {
     super(message);
   }
+}
+
+/** The finished element instances an average is taken over at most, so a busy process stays one quick read. */
+export const DURATION_ROWS = 10000;
+
+/** The average time of each element over its finished element instances, with ISO dates. */
+export function averageDurations(rows: { elementId: string; startedAt: string; endedAt: string }[]) {
+  const totals = new Map<string, { count: number; ms: number }>();
+  for (const row of rows) {
+    const ms = new Date(row.endedAt).getTime() - new Date(row.startedAt).getTime();
+    if (!row.elementId || !Number.isFinite(ms) || ms < 0) continue;
+    const total = totals.get(row.elementId) || { count: 0, ms: 0 };
+    total.count++;
+    total.ms += ms;
+    totals.set(row.elementId, total);
+  }
+  return [...totals].map(
+    ([elementId, total]): ElementDuration => ({
+      elementId,
+      count: total.count,
+      averageMs: Math.round(total.ms / total.count),
+    }),
+  );
 }

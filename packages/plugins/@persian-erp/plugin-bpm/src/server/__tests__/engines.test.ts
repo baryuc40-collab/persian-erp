@@ -556,4 +556,57 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
     },
     60000,
   );
+
+  it('gives the versions and model of a process and the numbers at each of its elements (STORY-097)', async () => {
+    const versions = await later(async () => {
+      const found = await engine.listVersions('purchase_request');
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    });
+    const latest = (await engine.listProcesses()).find((p) => p.key === 'purchase_request');
+    expect(versions[0]).toMatchObject({ id: latest.id, key: 'purchase_request', version: latest.version });
+    expect(versions.map((v) => v.version)).toEqual([...versions.map((v) => v.version)].sort((a, b) => b - a));
+    expect(await engine.listVersions('nothing_like_it')).toEqual([]);
+    const definitionId = versions[0].id;
+    const xml = await engine.getModel(definitionId);
+    expect(xml).toContain('id="purchase_request"');
+    expect(xml).toContain('id="approve"');
+
+    const at = async (elementId: string) =>
+      (await engine.elementCounts(definitionId)).find((c) => c.elementId === elementId) ?? {
+        elementId,
+        active: 0,
+        incidents: 0,
+      };
+    // Other tests leave instances running, so the numbers are compared with those before.
+    const before = { approve: await at('approve'), order: await at('order') };
+    for (const id of [30, 31]) await engine.start('purchase_request', key(id), { recordId: id, needsFinance: false });
+    await later(async () => expect((await at('approve')).active).toBe(before.approve.active + 2));
+
+    // One of them goes on to the order and fails there for good: an incident at «order», not a running one.
+    const task = await openTask(key(31));
+    await engine.completeUserTask(task.id, { approved: true });
+    const topics = [{ name: 'place-order', lockMs: 60000 }];
+    const order = await later(async () => {
+      const found = (await engine.fetchServiceTasks('test-worker', topics, 10)).find((t) => t.businessKey === key(31));
+      expect(found).toBeTruthy();
+      return found;
+    });
+    await engine.failServiceTask('test-worker', order.id, { message: 'خطای نمودار', retries: 0, retryMs: 0 });
+    await later(async () => {
+      expect(await at('approve')).toMatchObject({ active: before.approve.active + 1 });
+      expect(await at('order')).toMatchObject({
+        active: before.order.active,
+        incidents: before.order.incidents + 1,
+      });
+    });
+
+    // The approvals done in this run took some time each.
+    const durations = await later(async () => {
+      const found = await engine.elementDurations(definitionId, new Date(Date.now() - 60 * 60 * 1000));
+      expect(found.find((d) => d.elementId === 'approve')?.count).toBeGreaterThan(0);
+      return found;
+    });
+    expect(durations.find((d) => d.elementId === 'approve').averageMs).toBeGreaterThanOrEqual(0);
+  }, 120000);
 });

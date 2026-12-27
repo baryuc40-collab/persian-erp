@@ -1,6 +1,9 @@
 import {
+  averageDurations,
   BpmEngine,
   BpmEngineError,
+  DURATION_ROWS,
+  ElementCount,
   EngineIncident,
   FormField,
   InstanceState,
@@ -117,8 +120,8 @@ export class Camunda8Engine implements BpmEngine {
     this.base = `${settings.url.replace(/\/+$/, '')}/v2`;
   }
 
-  private call<T = any>(method: string, path: string, body?: unknown, form?: FormData): Promise<T> {
-    return engineRequest<T>(this.settings, `${this.base}${path}`, { method, body, form });
+  private call<T = any>(method: string, path: string, body?: unknown, form?: FormData, text?: boolean): Promise<T> {
+    return engineRequest<T>(this.settings, `${this.base}${path}`, { method, body, form, text });
   }
 
   private async search(path: string, body: Row): Promise<Row[]> {
@@ -181,6 +184,52 @@ export class Camunda8Engine implements BpmEngine {
         version: row.version,
         deploymentId: '',
       }),
+    );
+  }
+
+  async listVersions(processKey: string) {
+    const rows = await this.searchAll('/process-definitions/search', {
+      filter: { processDefinitionId: processKey },
+      sort: [{ field: 'version', order: 'desc' }],
+    });
+    return rows.map(
+      (row): ProcessDefinition => ({
+        id: String(row.processDefinitionKey),
+        key: row.processDefinitionId,
+        name: row.name ?? null,
+        version: row.version,
+        deploymentId: '',
+      }),
+    );
+  }
+
+  async getModel(definitionId: string) {
+    const path = `/process-definitions/${encodeURIComponent(definitionId)}/xml`;
+    return this.call<string>('GET', path, undefined, undefined, true);
+  }
+
+  // The numbers of Operate's diagram: running instances only. Tested on 8.10.7.
+  async elementCounts(definitionId: string): Promise<ElementCount[]> {
+    const result = await this.call<Row>(
+      'POST',
+      `/process-definitions/${encodeURIComponent(definitionId)}/statistics/element-instances`,
+      {},
+    );
+    return (result?.items || [])
+      .map((row: Row) => ({ elementId: row.elementId, active: row.active || 0, incidents: row.incidents || 0 }))
+      .filter((row: ElementCount) => row.active || row.incidents);
+  }
+
+  async elementDurations(definitionId: string, since: Date) {
+    const rows = await this.searchAll(
+      '/element-instances/search',
+      { filter: { processDefinitionKey: definitionId, state: 'COMPLETED', startDate: { $gt: since.toISOString() } } },
+      DURATION_ROWS,
+    );
+    return averageDurations(
+      rows
+        .filter((row) => !CONTAINERS.includes(row.type) && row.startDate && row.endDate)
+        .map((row) => ({ elementId: row.elementId, startedAt: row.startDate, endedAt: row.endDate })),
     );
   }
 

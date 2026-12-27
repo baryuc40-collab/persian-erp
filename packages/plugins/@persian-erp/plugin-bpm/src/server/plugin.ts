@@ -20,6 +20,7 @@ import { MESSAGE_INSTRUCTION, SendMessageInstruction } from './message-instructi
 import { ALERT_RULES_COLLECTION, ALERTS_COLLECTION, BpmMonitor } from './monitor';
 import { OperatonEngine } from './operaton';
 import { BpmOutbox, OUTBOX_COLLECTION } from './outbox';
+import { BpmProcessPage } from './process-page';
 import { BpmRegistry, BUILDERS, INSTANCES_COLLECTION, PROCESSES_COLLECTION } from './registry';
 import { SERVICE_TASK_TRIGGER, ServiceTaskTrigger } from './service-task-trigger';
 import { START_INSTRUCTION, StartProcessInstruction } from './start-instruction';
@@ -105,6 +106,9 @@ export class PluginBpmServer extends Plugin {
 
   /** The deadlines of tasks on the working calendars and holidays, bpmCalendars and bpmHolidays (STORY-102). */
   deadlines = new BpmDeadlines(this);
+
+  /** The page of one process: its diagram with the numbers of each step, and its open instances (STORY-097). */
+  processPage = new BpmProcessPage(this);
 
   async beforeLoad() {
     this.db.collection(bpmSettingsCollection);
@@ -246,6 +250,8 @@ export class PluginBpmServer extends Plugin {
         failures: (ctx: Context, next: Next) => this.failuresAction(ctx, next),
         retryIncident: (ctx: Context, next: Next) => this.retryIncidentAction(ctx, next),
         metrics: (ctx: Context, next: Next) => this.metricsAction(ctx, next),
+        processDiagram: (ctx: Context, next: Next) => this.processDiagramAction(ctx, next),
+        processInstances: (ctx: Context, next: Next) => this.processInstancesAction(ctx, next),
       },
     });
     this.app.resourceManager.define({ name: TASKS_RESOURCE, actions: new TaskInbox(this).actions });
@@ -476,6 +482,31 @@ export class PluginBpmServer extends Plugin {
       values[name] = [...new Set((value as string[]).map((item) => item.trim()))];
     }
     ctx.action.params.values = values;
+  }
+
+  /** An action whose errors of the plugin are answered in the user's language, with their status or 400. */
+  private async answer(ctx: Context, next: Next, run: () => Promise<unknown>) {
+    try {
+      ctx.body = await run();
+    } catch (error) {
+      if (error instanceof BpmEngineError) ctx.throw(error.status || 400, this.tr(ctx, error.message, error.values));
+      throw error;
+    }
+    await next();
+  }
+
+  // The page of one process (STORY-097): params processId and version, the current version when it is left out.
+  async processDiagramAction(ctx: Context, next: Next) {
+    const { processId, version } = ctx.action.params;
+    return this.answer(ctx, next, () => this.processPage.diagram(processId, version));
+  }
+
+  // The open instances under the diagram: params processId, version, step (the ID of a step), page and pageSize.
+  async processInstancesAction(ctx: Context, next: Next) {
+    const { processId, version, step, page, pageSize } = ctx.action.params;
+    return this.answer(ctx, next, () =>
+      this.processPage.instances(processId, version, step, Number(page) || 1, Number(pageSize) || 20),
+    );
   }
 
   // The monitoring page (STORY-099): the engine, the worker, the outbox, the nightly check and the open alerts.
