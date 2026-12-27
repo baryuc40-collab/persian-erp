@@ -5,6 +5,7 @@
 import type { Context, Next } from '@nocobase/actions';
 import { assigneeVariable } from '../common/process-variables';
 import type { FormField, UserTask, Variables } from './engine';
+import { decisionOf, HISTORY_COLLECTION } from './instances';
 import type { PluginBpmServer } from './plugin';
 import { splitBusinessKey } from './worker';
 
@@ -195,6 +196,29 @@ export class TaskInbox {
       ...this.fields(task),
       detail: { task: task.taskKey, fields: Object.keys(variables) },
     });
+    // Who did it, with the decision and comment, for the instance's history (STORY-098).
+    // The task is done in the engine by now, so a history row that is not saved is logged, not answered as an error.
+    const { decision, comment } = decisionOf(form, variables);
+    await this.plugin.db
+      .getRepository(HISTORY_COLLECTION)
+      .create({
+        values: {
+          builder: 'camunda',
+          instanceId: task.processInstanceId,
+          kind: 'task',
+          stepId: task.taskKey,
+          stepName: task.name,
+          taskId: task.id,
+          userId: ctx.state.currentUser?.id ?? null,
+          decision,
+          comment,
+        },
+      })
+      .catch((error: Error) =>
+        this.plugin.app.logger.warn(`bpm: the history of task ${task.id} was not saved: ${error.message}`, {
+          module: 'bpm',
+        }),
+      );
     // The next step shows in bpmInstances once the engine's searches have it (STORY-095).
     this.plugin.registry.later('camunda', task.processInstanceId);
     ctx.body = { id: task.id };

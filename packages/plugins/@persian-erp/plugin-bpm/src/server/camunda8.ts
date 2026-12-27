@@ -1,7 +1,10 @@
 import {
   BpmEngine,
   BpmEngineError,
+  ElementRun,
   EngineIncident,
+  INSTANCE_ACTIONS,
+  InstancePath,
   FormField,
   InstanceState,
   ProcessDefinition,
@@ -29,6 +32,13 @@ const COMPLETED_HIDE_MS = 60 * 1000;
 const SEARCH_LIMIT = 1000;
 // Where an instance waits is a task or event inside it, not the process or a container around them.
 const CONTAINERS = ['PROCESS', 'SUB_PROCESS', 'EVENT_SUB_PROCESS', 'AD_HOC_SUB_PROCESS', 'MULTI_INSTANCE_BODY'];
+// A running instance: SUSPENDED came with 8.10, where an instance can be paused (STORY-098).
+const RUNNING_STATES = ['ACTIVE', 'SUSPENDED'];
+const ELEMENT_STATES: Record<string, ElementRun['state']> = {
+  ACTIVE: 'active',
+  COMPLETED: 'completed',
+  TERMINATED: 'terminated',
+};
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -106,6 +116,7 @@ const processNames = (files: { name: string; content: string }[]) => {
  * tasks (zeebe:userTask) with a linked Camunda form; service tasks are jobs, whose type is the topic.
  */
 export class Camunda8Engine implements BpmEngine {
+  readonly instanceActions = INSTANCE_ACTIONS;
   private base: string;
   // Process definitions never change once deployed, so their names are kept by key.
   private definitions = new Map<string, Promise<Row | null>>();
@@ -117,8 +128,8 @@ export class Camunda8Engine implements BpmEngine {
     this.base = `${settings.url.replace(/\/+$/, '')}/v2`;
   }
 
-  private call<T = any>(method: string, path: string, body?: unknown, form?: FormData): Promise<T> {
-    return engineRequest<T>(this.settings, `${this.base}${path}`, { method, body, form });
+  private call<T = any>(method: string, path: string, body?: unknown, form?: FormData, text?: boolean): Promise<T> {
+    return engineRequest<T>(this.settings, `${this.base}${path}`, { method, body, form, text });
   }
 
   private async search(path: string, body: Row): Promise<Row[]> {
@@ -186,7 +197,7 @@ export class Camunda8Engine implements BpmEngine {
 
   private async runningInstance(processKey: string, businessKey: string) {
     const [row] = await this.search('/process-instances/search', {
-      filter: { processDefinitionId: processKey, businessId: businessKey, state: 'ACTIVE' },
+      filter: { processDefinitionId: processKey, businessId: businessKey, state: { $in: RUNNING_STATES } },
       page: { limit: 1 },
     });
     return row ? String(row.processInstanceKey) : null;
@@ -373,7 +384,7 @@ export class Camunda8Engine implements BpmEngine {
       if (error instanceof BpmEngineError && error.status === 404) return null;
       throw error;
     }
-    const running = row.state === 'ACTIVE';
+    const running = RUNNING_STATES.includes(row.state);
     const [elements, tasks] = running
       ? await Promise.all([
           this.searchAll('/element-instances/search', { filter: { processInstanceKey: instanceId, state: 'ACTIVE' } }),
@@ -384,7 +395,7 @@ export class Camunda8Engine implements BpmEngine {
       : [[], []];
     let status: InstanceState['status'] = 'completed';
     if (row.state === 'TERMINATED') status = 'canceled';
-    else if (running) status = row.hasIncident ? 'incident' : row.suspendedDate ? 'suspended' : 'active';
+    else if (running) status = row.hasIncident ? 'incident' : row.state === 'SUSPENDED' ? 'suspended' : 'active';
     return {
       instanceId: String(row.processInstanceKey),
       processKey: row.processDefinitionId,
@@ -427,7 +438,7 @@ export class Camunda8Engine implements BpmEngine {
   async activeInstances(processKeys: string[]) {
     if (!processKeys.length) return [];
     const rows = await this.searchAll('/process-instances/search', {
-      filter: { processDefinitionId: { $in: processKeys }, state: 'ACTIVE' },
+      filter: { processDefinitionId: { $in: processKeys }, state: { $in: RUNNING_STATES } },
     });
     return rows.map((row) => String(row.processInstanceKey));
   }
@@ -528,6 +539,84 @@ export class Camunda8Engine implements BpmEngine {
       }
       return null;
     }
+  }
+
+  /** The instance, or a 404 the plugin translates: the work below needs one the engine knows. */
+  private async instanceRow(instanceId: string): Promise<Row | null> {
+    try {
+      return await this.call<Row>('GET', `/process-instances/${encodeURIComponent(instanceId)}`);
+    } catch (error) {
+      if (error instanceof BpmEngineError && (error.status === 404 || error.status === 400)) return null;
+      throw error;
+    }
+  }
+
+  async getInstanceModel(instanceId: string) {
+    const row = await this.instanceRow(instanceId);
+    if (!row) return null;
+    return this.call<string>(
+      'GET',
+      `/process-definitions/${encodeURIComponent(row.processDefinitionKey)}/xml`,
+      undefined,
+      undefined,
+      true,
+    );
+  }
+
+  async getInstancePath(instanceId: string): Promise<InstancePath> {
+    const [elements, flows] = await Promise.all([
+      this.searchAll('/element-instances/search', {
+        filter: { processInstanceKey: instanceId },
+        sort: [{ field: 'startDate', order: 'asc' }],
+      }),
+      this.call<Row>('GET', `/process-instances/${encodeURIComponent(instanceId)}/sequence-flows`).catch((error) => {
+        if (error instanceof BpmEngineError && error.status === 404) return { items: [] };
+        throw error;
+      }),
+    ]);
+    return {
+      elements: elements
+        .filter((element) => !CONTAINERS.includes(element.type))
+        .map(
+          (element): ElementRun => ({
+            id: String(element.elementInstanceKey),
+            elementId: element.elementId,
+            name: element.elementName ?? null,
+            type: element.type ?? null,
+            state: ELEMENT_STATES[element.state] ?? 'completed',
+            startedAt: element.startDate ?? null,
+            endedAt: element.endDate ?? null,
+          }),
+        ),
+      flows: [...new Set<string>((flows?.items || []).map((flow: Row) => flow.elementId).filter(Boolean))],
+    };
+  }
+
+  async assignUserTask(taskId: string, assignee: string) {
+    await this.call('POST', `/user-tasks/${encodeURIComponent(taskId)}/assignment`, { assignee, allowOverride: true });
+  }
+
+  async suspendInstance(instanceId: string) {
+    await this.call('POST', `/process-instances/${encodeURIComponent(instanceId)}/suspension`, {});
+  }
+
+  async resumeInstance(instanceId: string) {
+    await this.call('POST', `/process-instances/${encodeURIComponent(instanceId)}/resumption`, {});
+  }
+
+  // The element runs to leave go by their keys, which every 8.x takes; terminating by element ID came with 8.9.
+  async moveInstance(instanceId: string, move: { from: string[]; to: string }) {
+    let from = move.from;
+    if (!from.length) {
+      const active = await this.searchAll('/element-instances/search', {
+        filter: { processInstanceKey: instanceId, state: 'ACTIVE' },
+      });
+      from = active.filter((element) => !CONTAINERS.includes(element.type)).map((e) => String(e.elementInstanceKey));
+    }
+    await this.call('POST', `/process-instances/${encodeURIComponent(instanceId)}/modification`, {
+      activateInstructions: [{ elementId: move.to }],
+      terminateInstructions: from.map((elementInstanceKey) => ({ elementInstanceKey })),
+    });
   }
 
   // The new timeout of a job counts from now (PATCH /v2/jobs/{jobKey}).
