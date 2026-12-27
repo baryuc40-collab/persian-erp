@@ -5,6 +5,7 @@ import pkg from '../../package.json';
 import { BpmTaskInboxBlockModel } from '../client-v2/TaskInboxBlockModel';
 import { BPM_SETTINGS_KEY, BpmSettings } from './BpmSettings';
 import { MonitorPage } from './MonitorPage';
+import { ProcessDesignerPage } from './ProcessDesignerPage';
 import { WorkingCalendarPage } from './WorkingCalendarPage';
 
 const START_INSTRUCTION = 'bpm-start';
@@ -35,6 +36,12 @@ export class PluginBpmClient extends Plugin {
     this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.calendar`, {
       title: `{{t("Working calendar", { ns: "${pkg.name}" })}}`,
       Component: () => <WorkingCalendarPage api={this.app.apiClient} />,
+      aclSnippet: 'pm.bpm',
+    });
+    // The process designer (STORY-103), the fourth tab; deploying needs the snippet pm.bpm.deploy as well.
+    this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.designer`, {
+      title: `{{t("Process design", { ns: "${pkg.name}" })}}`,
+      Component: () => <ProcessDesignerPage api={this.app.apiClient} />,
       aclSnippet: 'pm.bpm',
     });
 

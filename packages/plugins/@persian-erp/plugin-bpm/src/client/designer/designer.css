@@ -1,0 +1,61 @@
+/* The process designer (STORY-103). The canvas of bpmn-js stays left to right (BPMN coordinates and the drawing tools
+   depend on it); on a right-to-left page its labels, popup menus and the properties panel are right to left. Logical
+   properties only, so the same rules serve a left-to-right page. */
+
+.bpm-designer-editor {
+  display: flex;
+  block-size: 70vh;
+  min-block-size: 480px;
+  border: 1px solid var(--colorBorderSecondary, #f0f0f0);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.bpm-designer-canvas {
+  flex: 1 1 auto;
+  position: relative;
+  min-inline-size: 0;
+  background: #fff;
+}
+
+.bpm-designer-panel {
+  flex: 0 0 320px;
+  overflow: auto;
+  border-inline-start: 1px solid var(--colorBorderSecondary, #f0f0f0);
+}
+
+.bpm-designer-panel .bio-properties-panel {
+  --font-family: Vazirmatn, Tahoma, Arial, sans-serif;
+}
+
+/* Labels on the diagram. bpmn-js places each line at an x of its own for a left-to-right text with text-anchor
+   start; right to left, the start of a line is its right end, so the anchor is turned to end, which puts the left
+   end of the line where bpmn-js meant it and keeps it centred. */
+[dir='rtl'] .bpm-designer-canvas .djs-label tspan,
+[dir='rtl'] .bpm-designer-canvas .djs-visual > text tspan {
+  direction: rtl;
+  unicode-bidi: embed;
+  text-anchor: end;
+}
+
+[dir='rtl'] .bpm-designer-canvas .djs-direct-editing-parent,
+[dir='rtl'] .bpm-designer-canvas .djs-popup,
+[dir='rtl'] .bpm-designer-canvas .djs-tooltip-container {
+  direction: rtl;
+}
+
+[dir='rtl'] .bpm-designer-canvas .djs-popup .entry,
+[dir='rtl'] .bpm-designer-canvas .djs-popup-search input {
+  text-align: start;
+}
+
+/* Findings of «Check the model». */
+.bpm-designer-canvas .djs-element.bpm-lint-error .djs-visual > :first-child {
+  stroke: #ff4d4f !important;
+  stroke-width: 3px !important;
+}
+
+.bpm-designer-canvas .djs-element.bpm-lint-warning .djs-visual > :first-child {
+  stroke: #faad14 !important;
+  stroke-width: 3px !important;
+}

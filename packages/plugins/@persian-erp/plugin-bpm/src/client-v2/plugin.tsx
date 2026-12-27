@@ -2,6 +2,7 @@ import { Plugin } from '@nocobase/client-v2';
 import React from 'react';
 import { BPM_SETTINGS_KEY, BpmSettings } from '../client/BpmSettings';
 import { MonitorPage } from '../client/MonitorPage';
+import { ProcessDesignerPage } from '../client/ProcessDesignerPage';
 import { WorkingCalendarPage } from '../client/WorkingCalendarPage';
 import { BpmTaskInboxBlockModel } from './TaskInboxBlockModel';
 
@@ -37,6 +38,13 @@ export class PluginBpmClientV2 extends Plugin {
       key: 'calendar',
       title: this.t('Working calendar'),
       Component: () => <WorkingCalendarPage api={this.app.apiClient} />,
+    });
+    // The process designer (STORY-103), as a fourth tab.
+    this.pluginSettingsManager.addPageTabItem({
+      menuKey: BPM_SETTINGS_KEY,
+      key: 'designer',
+      title: this.t('Process design'),
+      Component: () => <ProcessDesignerPage api={this.app.apiClient} />,
     });
 
     const workflow = (this.app.pm.get('workflow') || this.app.pm.get('@nocobase/plugin-workflow')) as
