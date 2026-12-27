@@ -59,6 +59,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // The lease of the look for changed instances, and the shortest one of the timed work.
 const SYNC_LEASE = 'registry.sync';
 export const MIN_LEASE_MS = 30 * 1000;
+// Entries of each cache of workflow keys by ID.
+const CACHE_SIZE = 10000;
 // Another app instance of a cluster changes bpmProcesses without this one seeing it, so the list is read again after this.
 const PROCESSES_TTL_MS = 60 * 1000;
 
@@ -101,6 +103,12 @@ export class BpmRegistry {
   private versions = new Map<string, number>();
   private queue = new Map<string, { builder: Builder; id: string; event?: string }>();
   private flushing: Promise<void> | null = null;
+  // Workflow keys by the IDs of workflow events, which never change: workflows, nodes and executions.
+  private workflowKeys = new Map<string, string>();
+  private nodeWorkflows = new Map<string, string>();
+  private executionKeys = new Map<string, string>();
+  // The workflow events whose execution is being checked.
+  private checks = new Set<Promise<void>>();
 
   constructor(private bpm: PluginBpmServer, options: Partial<RegistryOptions> = {}) {
     const given = Object.entries(options).filter(([, value]) => value !== undefined && !Number.isNaN(value));
@@ -153,25 +161,98 @@ export class BpmRegistry {
     }
   }
 
+  /** Keeps an entry in one of the caches of IDs, dropping the oldest past CACHE_SIZE. */
+  private remember(map: Map<string, string>, key: string, value: string) {
+    map.delete(key);
+    map.set(key, value);
+    if (map.size > CACHE_SIZE) map.delete(map.keys().next().value);
+  }
+
+  /** The key of a workflow, which its versions share and which never changes. */
+  private async keyOfWorkflow(workflowId: unknown) {
+    if (workflowId === undefined || workflowId === null) return null;
+    const id = String(workflowId);
+    if (!this.workflowKeys.has(id)) {
+      const workflow = await this.db.getRepository('workflows').findOne({ filterByTk: id, fields: ['id', 'key'] });
+      if (!workflow) return null;
+      this.remember(this.workflowKeys, id, workflow.get('key'));
+    }
+    return this.workflowKeys.get(id);
+  }
+
+  /** The workflow key of a node, through its workflow. */
+  private async keyOfNode(nodeId: unknown) {
+    if (nodeId === undefined || nodeId === null) return null;
+    const id = String(nodeId);
+    if (!this.nodeWorkflows.has(id)) {
+      const node = await this.db.getRepository('flow_nodes').findOne({ filterByTk: id, fields: ['id', 'workflowId'] });
+      if (!node) return null;
+      this.remember(this.nodeWorkflows, id, String(node.get('workflowId')));
+    }
+    return this.keyOfWorkflow(this.nodeWorkflows.get(id));
+  }
+
+  /** The workflow key of an execution: from the cache, else from the row, once. */
+  private async keyOfExecution(executionId: string) {
+    if (!this.executionKeys.has(executionId)) {
+      const execution = await this.db
+        .getRepository('executions')
+        .findOne({ filterByTk: executionId, fields: ['id', 'key'] });
+      if (!execution) return null;
+      this.remember(this.executionKeys, executionId, execution.get('key'));
+    }
+    return this.executionKeys.get(executionId);
+  }
+
+  /**
+   * Reads an execution again when its workflow is a marked process's. The key comes from the row of the event, or
+   * from caches of IDs that never change, so the events of other workflows cost no query.
+   */
+  private async scheduleIfMarked(executionId: string, keyOf: () => Promise<string | null> | string | null) {
+    const keys = await this.keysOf('nocobase');
+    if (!keys.length) return;
+    const key = this.executionKeys.get(executionId) ?? (await keyOf());
+    if (!key) return;
+    this.remember(this.executionKeys, executionId, key);
+    if (keys.includes(key)) await this.schedule('nocobase', executionId);
+  }
+
   /** The database events of NocoBase workflows and of the process list. */
   listen() {
     const db = this.db;
-    const execution = (id: unknown, options?: { transaction?: Transaction }) => {
-      if (id !== undefined && id !== null) this.afterCommit(options, () => this.schedule('nocobase', String(id)));
+    const execution = (
+      id: unknown,
+      options: { transaction?: Transaction } | undefined,
+      keyOf: () => Promise<string | null> | string | null,
+    ) => {
+      if (id === undefined || id === null) return;
+      this.afterCommit(options, () => {
+        const check = this.scheduleIfMarked(String(id), keyOf)
+          .catch((error) => this.warn('an execution was not checked', error))
+          .finally(() => this.checks.delete(check));
+        this.checks.add(check);
+      });
     };
-    db.on('executions.afterCreate', (row: Row, options) => execution(row.get('id'), options));
-    db.on('executions.afterUpdate', (row: Row, options) => execution(row.get('id'), options));
+    db.on('executions.afterCreate', (row: Row, options) => execution(row.get('id'), options, () => row.get('key')));
+    db.on('executions.afterUpdate', (row: Row, options) => execution(row.get('id'), options, () => row.get('key')));
     // The dispatcher starts an execution with an update of the model.
     db.on('executions.afterBulkUpdate', (options) => {
       const id = options?.where?.id;
-      if (typeof id === 'string' || typeof id === 'number' || typeof id === 'bigint') execution(id, options);
+      if (typeof id === 'string' || typeof id === 'number' || typeof id === 'bigint') {
+        execution(id, options, () => this.keyOfExecution(String(id)));
+      }
     });
-    db.on('jobs.afterCreate', (row: Row, options) => execution(row.get('executionId'), options));
+    db.on('jobs.afterCreate', (row: Row, options) =>
+      execution(row.get('executionId'), options, () => this.keyOfNode(row.get('nodeId'))),
+    );
     db.on('jobs.afterBulkCreate', (rows: Row[], options) => {
-      for (const id of new Set(rows.map((row) => row.get('executionId')))) execution(id, options);
+      const byExecution = new Map(rows.map((row) => [row.get('executionId'), row.get('nodeId')]));
+      for (const [id, nodeId] of byExecution) execution(id, options, () => this.keyOfNode(nodeId));
     });
-    db.on('workflowManualTasks.afterCreate', (row: Row, options) => execution(row.get('executionId'), options));
-    db.on('workflowManualTasks.afterUpdate', (row: Row, options) => execution(row.get('executionId'), options));
+    const manualTask = (row: Row, options) =>
+      execution(row.get('executionId'), options, () => this.keyOfWorkflow(row.get('workflowId')));
+    db.on('workflowManualTasks.afterCreate', manualTask);
+    db.on('workflowManualTasks.afterUpdate', manualTask);
     const changed = (row: Row, options) =>
       this.afterCommit(options, () => {
         this.processes = null;
@@ -208,7 +289,9 @@ export class BpmRegistry {
 
   /** Until nothing more is asked for; resolves when the instances asked for so far are read. */
   async idle() {
-    while (this.flushing) await this.flushing;
+    while (this.flushing || this.checks.size) {
+      await Promise.all([this.flushing, ...this.checks]);
+    }
   }
 
   private async flush() {
