@@ -189,8 +189,8 @@ export class BpmEvents {
   }
 
   /**
-   * The plugin's cleanup (this log and the outbox) every night at CLEANUP_HOUR; each app instance runs it, and a second
-   * run in a cluster finds nothing left.
+   * The plugin's cleanup (this log and the outbox) and the check of the open instances every night at CLEANUP_HOUR;
+   * in a cluster the app instance that takes the night's lease first runs it.
    */
   startCleanup() {
     this.stopCleanup();
@@ -199,7 +199,7 @@ export class BpmEvents {
     if (next.getTime() <= Date.now()) next.setTime(next.getTime() + DAY_MS);
     this.timer = setTimeout(async () => {
       try {
-        await this.bpm.cleanup();
+        await this.bpm.nightly();
       } catch (error) {
         this.logger.warn(`bpm: the nightly cleanup failed: ${(error as Error).message}`, { module: 'bpm' });
       }
