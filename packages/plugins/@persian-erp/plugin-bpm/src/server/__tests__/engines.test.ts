@@ -371,6 +371,20 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
     });
   }, 60000);
 
+  it('counts the running instances of a process as its searches see them (STORY-096)', async () => {
+    const { instanceId } = await engine.start('purchase_request', key(30), { recordId: 30, needsFinance: false });
+    await later(async () => {
+      const running = await engine.activeInstances(['purchase_request']);
+      expect(running).toContain(instanceId);
+      const [count] = await engine.processStatistics(['purchase_request']);
+      expect(count).toMatchObject({ processKey: 'purchase_request', running: running.length });
+      expect(count.incidents).toBeGreaterThanOrEqual(0);
+      expect(count.incidents).toBeLessThanOrEqual(count.running);
+    });
+    expect(await engine.processStatistics(['nothing_like_it'])).toEqual([]);
+    expect(await engine.processStatistics([])).toEqual([]);
+  }, 60000);
+
   it('sets and clears the due date of an open task, and leaves a done task alone (STORY-102)', async () => {
     const { instanceId } = await engine.start('purchase_request', key(20), {
       recordId: 20,

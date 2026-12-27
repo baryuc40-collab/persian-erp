@@ -97,6 +97,15 @@ export interface EngineIncident {
   createdAt: string | null;
 }
 
+/** The running instances of a process, all its versions together, as the engine counts them (STORY-096). */
+export interface ProcessStatistics {
+  processKey: string;
+  /** Running instances, with an incident or not. */
+  running: number;
+  /** Running instances with at least one open incident. */
+  incidents: number;
+}
+
 export interface BpmEngine {
   version(): Promise<string>;
   deploy(
@@ -150,6 +159,8 @@ export interface BpmEngine {
   changedInstances(processKeys: string[], since: Date): Promise<string[]>;
   /** The running instances of these processes, for the nightly check. */
   activeInstances(processKeys: string[]): Promise<string[]>;
+  /** How many instances of these processes run, and how many of them have an incident; a process with none is left out. */
+  processStatistics(processKeys: string[]): Promise<ProcessStatistics[]>;
   /** The open incidents of every process, newest first, up to `max`. */
   listIncidents(max: number): Promise<EngineIncident[]>;
   /** One open incident; null when the engine does not know it or it is resolved. */

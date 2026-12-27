@@ -3,6 +3,7 @@ import React from 'react';
 import { BPM_SETTINGS_KEY, BpmSettings } from '../client/BpmSettings';
 import { MonitorPage } from '../client/MonitorPage';
 import { WorkingCalendarPage } from '../client/WorkingCalendarPage';
+import { BpmMonitorBlockModel, BpmProcessesBlockModel } from './ProcessesBlockModel';
 import { BpmTaskInboxBlockModel } from './TaskInboxBlockModel';
 
 const START_INSTRUCTION = 'bpm-start';
@@ -73,8 +74,9 @@ export class PluginBpmClientV2 extends Plugin {
       }
     }
 
-    // The task inbox block of modern pages (STORY-082).
-    this.flowEngine.registerModels({ BpmTaskInboxBlockModel });
+    // The task inbox block of modern pages (STORY-082), and the process management and monitoring blocks of the
+    // «Processes» menu (STORY-096).
+    this.flowEngine.registerModels({ BpmTaskInboxBlockModel, BpmProcessesBlockModel, BpmMonitorBlockModel });
   }
 }
 

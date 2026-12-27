@@ -5,6 +5,7 @@ import {
   FormField,
   InstanceState,
   ProcessDefinition,
+  ProcessStatistics,
   ServiceTask,
   UserTask,
   Variables,
@@ -430,6 +431,36 @@ export class Camunda8Engine implements BpmEngine {
       filter: { processDefinitionId: { $in: processKeys }, state: 'ACTIVE' },
     });
     return rows.map((row) => String(row.processInstanceKey));
+  }
+
+  /**
+   * The counts of Operate's process list, from /v2/process-definitions/statistics/process-instances: one row for each
+   * process and tenant, with every version together. The endpoint pages by offset and takes no filter.
+   */
+  async processStatistics(processKeys: string[]) {
+    if (!processKeys.length) return [];
+    const wanted = new Set(processKeys);
+    const counts = new Map<string, ProcessStatistics>();
+    for (let from = 0; from < 100 * SEARCH_LIMIT; from += SEARCH_LIMIT) {
+      const result = await this.call<Row>('POST', '/process-definitions/statistics/process-instances', {
+        page: { from, limit: SEARCH_LIMIT },
+      });
+      const items: Row[] = result?.items || [];
+      for (const item of items) {
+        if (!wanted.has(item.processDefinitionId)) continue;
+        const count = counts.get(item.processDefinitionId) || {
+          processKey: item.processDefinitionId,
+          running: 0,
+          incidents: 0,
+        };
+        const incidents = Number(item.activeInstancesWithIncidentCount) || 0;
+        count.running += (Number(item.activeInstancesWithoutIncidentCount) || 0) + incidents;
+        count.incidents += incidents;
+        counts.set(count.processKey, count);
+      }
+      if (items.length < SEARCH_LIMIT) break;
+    }
+    return [...counts.values()];
   }
 
   /** The name of an element; the incident does not carry it, its element instance does. */
