@@ -2,8 +2,9 @@
 // Builds the «درخواست خرید» module (STORY-107, on the BPMN proof of concept of STORY-083) on a fresh install with
 // plugin-bpm, through the same HTTP actions the NocoBase UI uses, then exports it with erpModules:export. The process
 // itself is the model bpmn/purchase-request.bpmn with its forms bpmn/purchase-approve.form and
-// bpmn/purchase-approve-finance.form (Camunda 8) or bpmn/operaton/purchase-request.bpmn (Operaton), deployed in
-// Settings > BPMN engine; the module holds the data, pages, workflows and roles.
+// bpmn/purchase-approve-finance.form (Camunda 8). The script deploys them and marks the process as the module's
+// (STORY-106), so the module carries the model and an import deploys it; the module also holds the data, pages,
+// workflows and roles. Run it against an install whose engine is Camunda 8.
 // The module file is never written by hand; to change the module, change this script and run it again.
 //
 // usage: node modules/purchase/build.js <base-url> <email> <password> [output file]
@@ -32,6 +33,10 @@ async function call(action, body, { text = false } = {}) {
   if (!res.ok) throw new Error(`${action}: ${res.status} ${content.slice(0, 2000)}`);
   return text ? content : JSON.parse(content).data;
 }
+
+const BPMN = path.join(__dirname, '../../bpmn');
+// The model and the forms its user tasks link to, deployed as one deployment.
+const MODEL_FILES = ['purchase-approve.form', 'purchase-approve-finance.form', 'purchase-request.bpmn'];
 
 const list = (resource, filter) => call(`${resource}:list?paginate=false&filter=${encodeURIComponent(JSON.stringify(filter))}`);
 
@@ -307,11 +312,28 @@ async function workflow(values, node) {
     await call(`roles/${name}/desktopRoutes:set`, routes.map((r) => r.id));
   }
 
+  // The process, with its model and forms (STORY-106): deployed from here, so the module export carries them, and on
+  // the requests page of the menu.
+  await call('bpm:deploy', {
+    files: MODEL_FILES.map((name) => ({ name, content: fs.readFileSync(path.join(BPMN, name), 'utf8') })),
+  });
+  const requestsRoute = routes.find((route) => route.title === 'درخواست‌های خرید');
+  await call('bpmProcesses:create', {
+    builder: 'camunda',
+    key: 'purchase_request',
+    title: 'درخواست خرید',
+    category: 'خرید',
+    module: KEY,
+    description: 'تأیید مدیر خرید، و برای درخواست‌های بالای سقف تأیید مالی؛ درخواست‌دهنده پیش از تصمیم می‌تواند لغو کند.',
+    startRoles: [`${KEY}_requester`],
+    menuSchemaUid: requestsRoute && requestsRoute.schemaUid,
+  });
+
   await call('erpModules:create', {
     key: KEY,
     title: 'درخواست خرید',
-    version: '2.0.0',
-    description: 'درخواست خرید در فرایند BPMN (اپیک ۰۱۶): تأیید مدیر، و برای درخواست‌های بالای سقف هم تأیید مالی؛ درخواست‌دهنده می‌تواند پیش از تصمیم لغو کند. به پلاگین موتور BPMN و استقرار مدل bpmn/purchase-request.bpmn و فرم‌های bpmn/purchase-approve.form و bpmn/purchase-approve-finance.form نیاز دارد (با Operaton، مدل bpmn/operaton/purchase-request.bpmn).',
+    version: '2.1.0',
+    description: 'درخواست خرید در فرایند BPMN (اپیک ۰۱۶): تأیید مدیر، و برای درخواست‌های بالای سقف هم تأیید مالی؛ درخواست‌دهنده می‌تواند پیش از تصمیم لغو کند. به پلاگین موتور BPMN با Camunda 8 نیاز دارد؛ مدل فرایند و فرم‌هایش همراه ماژول‌اند و ورود ماژول آن‌ها را مستقر می‌کند.',
     groupSchemaUid: group.schemaUid,
   });
   const exported = JSON.parse(await call(`erpModules:export?filterByTk=${KEY}`, undefined, { text: true }));

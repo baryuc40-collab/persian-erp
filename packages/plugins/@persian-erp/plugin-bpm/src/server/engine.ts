@@ -127,6 +127,10 @@ export interface BpmEngine {
     variables: Variables,
     options: { ttlMs: number; messageId: string },
   ): Promise<{ delivered: boolean }>;
+  /**
+   * The open user tasks of a business key, or of candidate groups or an assignee. When the filter names candidate groups,
+   * a task's `candidateGroups` may hold only those of them it has (Operaton), which is what the inbox checks.
+   */
   listUserTasks(filter: { candidateGroups?: string[]; assignee?: string; businessKey?: string }): Promise<UserTask[]>;
   getUserTask(taskId: string): Promise<UserTask | null>;
   /** The form fields of the task in its model; none when the model declares no form. */
@@ -148,6 +152,12 @@ export interface BpmEngine {
   ): Promise<void>;
   /** An instance as the engine has it now; null when the engine does not know it, or no longer. */
   getInstance(instanceId: string): Promise<InstanceState | null>;
+  /**
+   * Cancels a running instance, with a reason the engine keeps where it can (Operaton's delete reason; Camunda 8 keeps
+   * none, so the plugin logs it in bpmEvents). An instance the engine does not know, or that ended, is left alone:
+   * `canceled` is false then (STORY-106).
+   */
+  cancelInstance(instanceId: string, reason: string): Promise<{ canceled: boolean }>;
   /**
    * The instances of these processes that started or ended, or whose user tasks or incidents came or went, after a
    * time. Searches of Camunda 8 follow the engine by a moment, so callers look a little further back than they need.
