@@ -3,12 +3,16 @@ import { BpmEngineError, EngineIncident } from './engine';
 import { EVENTS_COLLECTION } from './events';
 import { OUTBOX_COLLECTION } from './outbox';
 import type { PluginBpmServer } from './plugin';
-import { Builder, INSTANCES_COLLECTION, OPEN_STATUSES } from './registry';
+import { Builder, INSTANCES_COLLECTION, MIN_LEASE_MS, OPEN_STATUSES } from './registry';
 
 export const ALERT_RULES_COLLECTION = 'bpmAlertRules';
 export const ALERTS_COLLECTION = 'bpmAlerts';
 /** The in-app channel the alerts go through unless a rule names others; made on start when in-app messages are on. */
 export const ALERT_CHANNEL = 'bpm-alerts';
+/** The page of one instance (STORY-098), a tab of Settings > BPMN engine. */
+export const INSTANCE_PAGE = '/admin/settings/bpm/instances';
+// The lease of the monitoring round in a cluster.
+const MONITOR_LEASE = 'monitor';
 export const ALERT_KINDS = ['engineDown', 'worker', 'outbox', 'incident', 'overdue'] as const;
 export type AlertKind = typeof ALERT_KINDS[number];
 
@@ -351,7 +355,8 @@ export class BpmMonitor {
       jobId: incident.jobId,
       type: incident.type,
       createdAt: incident.createdAt,
-      link: null,
+      // The instance page (STORY-098), which finds the row by the engine's instance.
+      link: `${INSTANCE_PAGE}?builder=camunda&instanceId=${encodeURIComponent(incident.instanceId)}`,
     }));
   }
 
@@ -844,6 +849,21 @@ export class BpmMonitor {
 
   // Loop
 
+  /** How long the monitoring stays with one app instance of a cluster without a round of it. */
+  get leaseMs() {
+    return Math.max(this.options.interval * 3, MIN_LEASE_MS);
+  }
+
+  /**
+   * One round of the timer, by the app instance of a cluster that holds the monitoring's lease, so the alerts are
+   * raised and sent once; false when another instance holds it.
+   */
+  async round(now = new Date()) {
+    if (!(await this.bpm.leases.hold(MONITOR_LEASE, this.leaseMs))) return false;
+    await this.runOnce(now);
+    return true;
+  }
+
   start() {
     if (this.running) return;
     this.running = true;
@@ -852,16 +872,18 @@ export class BpmMonitor {
   }
 
   stop() {
+    const wasRunning = this.running;
     this.running = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    if (wasRunning) this.bpm.leases.release(MONITOR_LEASE).catch(() => undefined);
   }
 
   private tick(ms: number) {
     if (!this.running) return;
     this.timer = setTimeout(async () => {
       try {
-        await this.runOnce();
+        await this.round();
       } catch (error) {
         this.logger.warn(`bpm monitor: ${(error as Error).message}`, { module: 'bpm' });
       }
