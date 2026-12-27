@@ -1,11 +1,13 @@
 import { Plugin } from '@nocobase/client-v2';
 import React from 'react';
 import { BPM_SETTINGS_KEY, BpmSettings } from '../client/BpmSettings';
+import { ConnectMenuPage } from '../client/ConnectMenuPage';
 import { InstancesPage } from '../client/InstancePage';
 import { MonitorPage } from '../client/MonitorPage';
 import { WorkingCalendarPage } from '../client/WorkingCalendarPage';
 import { BpmMonitorBlockModel, BpmProcessesBlockModel } from './ProcessesBlockModel';
 import { BpmTaskInboxBlockModel } from './TaskInboxBlockModel';
+import { BpmMyRequestsBlockModel, BpmProcessStatusBlockModel, BpmStartBlockModel } from './RequestBlockModels';
 
 const START_INSTRUCTION = 'bpm-start';
 const MESSAGE_INSTRUCTION = 'bpm-message';
@@ -48,6 +50,13 @@ export class PluginBpmClientV2 extends Plugin {
       title: this.t('Working calendar'),
       Component: () => <WorkingCalendarPage api={this.app.apiClient} />,
     });
+    // The wizard that puts a process in a menu (STORY-100), as a fourth tab.
+    this.pluginSettingsManager.addPageTabItem({
+      menuKey: BPM_SETTINGS_KEY,
+      key: 'menus',
+      title: this.t('Connect to a menu'),
+      Component: () => <ConnectMenuPage api={this.app.apiClient} />,
+    });
 
     const workflow = (this.app.pm.get('workflow') || this.app.pm.get('@nocobase/plugin-workflow')) as
       | {
@@ -83,9 +92,16 @@ export class PluginBpmClientV2 extends Plugin {
       }
     }
 
-    // The task inbox block of modern pages (STORY-082), and the process management and monitoring blocks of the
-    // «Processes» menu (STORY-096).
-    this.flowEngine.registerModels({ BpmTaskInboxBlockModel, BpmProcessesBlockModel, BpmMonitorBlockModel });
+    // The task inbox block of modern pages (STORY-082), the start, requests and status blocks (STORY-100), and the
+    // process management and monitoring blocks of the «Processes» menu (STORY-096).
+    this.flowEngine.registerModels({
+      BpmTaskInboxBlockModel,
+      BpmStartBlockModel,
+      BpmMyRequestsBlockModel,
+      BpmProcessStatusBlockModel,
+      BpmProcessesBlockModel,
+      BpmMonitorBlockModel,
+    });
   }
 }
 

@@ -124,7 +124,10 @@ export class TaskInbox {
       {},
       { readOnly: true },
     );
-    ctx.body = await Promise.all(tasks.filter((task) => this.allowed(ctx, task)).map((task) => this.summary(task)));
+    // A block of one process's inbox (STORY-100) keeps its tasks.
+    const { processKey } = ctx.action.params;
+    const mine = tasks.filter((task) => this.allowed(ctx, task) && (!processKey || task.processKey === processKey));
+    ctx.body = await Promise.all(mine.map((task) => this.summary(task)));
     await next();
   }
 

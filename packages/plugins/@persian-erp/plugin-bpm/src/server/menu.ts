@@ -37,14 +37,14 @@ export const MENU_SECTIONS: MenuSection[] = [
     title: 'Start a process',
     icon: 'PlayCircleOutlined',
     everyone: true,
-    block: { note: 'The processes you may start come here, each with a start button.' },
+    block: { use: 'BpmStartBlockModel' },
   },
   {
     key: 'requests',
     title: 'My requests',
     icon: 'FileSearchOutlined',
     everyone: true,
-    block: { note: 'The requests you started come here, with where each one is now.' },
+    block: { use: 'BpmMyRequestsBlockModel' },
   },
   {
     key: 'manage',
