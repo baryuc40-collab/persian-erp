@@ -135,6 +135,11 @@ export interface BpmEngine {
   /** Sets the due date of an open user task, an ISO date, or clears it with null; a task no longer open is left alone. */
   setTaskDueDate(taskId: string, dueAt: string | null): Promise<void>;
   fetchServiceTasks(workerId: string, topics: { name: string; lockMs: number }[], max: number): Promise<ServiceTask[]>;
+  /**
+   * Keeps a fetched service task locked to the worker for `lockMs` more from now, so a workflow that runs longer than
+   * the first lock does not let the engine give the task to another worker meanwhile.
+   */
+  extendServiceTaskLock(workerId: string, taskId: string, lockMs: number): Promise<void>;
   completeServiceTask(workerId: string, taskId: string, variables?: Variables): Promise<void>;
   failServiceTask(
     workerId: string,

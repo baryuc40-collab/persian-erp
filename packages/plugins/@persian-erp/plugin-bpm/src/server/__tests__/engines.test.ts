@@ -266,9 +266,13 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
       return found;
     });
     expect(mine(await engine.fetchServiceTasks('worker-b', topics, 10))).toEqual([]);
+    // A workflow that runs long: the worker keeps the lock, and the task still is not the second worker's.
+    await engine.extendServiceTaskLock('worker-a', order.id, 60000);
+    expect(mine(await engine.fetchServiceTasks('worker-b', topics, 10))).toEqual([]);
     if (engineCase.workerOwnsLock) {
-      // Only the worker that holds the lock can report on it.
+      // Only the worker that holds the lock can report on it, or keep it.
       await expect(engine.completeServiceTask('worker-b', order.id)).rejects.toBeInstanceOf(BpmEngineError);
+      await expect(engine.extendServiceTaskLock('worker-b', order.id, 60000)).rejects.toBeInstanceOf(BpmEngineError);
     }
 
     await engine.failServiceTask('worker-a', order.id, { message: 'خطای آخر', retries: 0, retryMs: 0 });
