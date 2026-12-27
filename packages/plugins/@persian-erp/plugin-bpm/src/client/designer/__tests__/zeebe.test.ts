@@ -188,6 +188,11 @@ describe('the properties panel’s model (STORY-104)', () => {
     expect(getUserTask(byId('approve')).assignment).toEqual({ kind: 'role', role: 'purchase_manager' });
     expect(getServiceTaskTopic(byId('order'))).toBe('place-order');
     expect(getFlowDecision(byId('yes'))).toEqual({ variable: 'approved', value: true });
-    expect(checkReferences(definitions, { roles: ['purchase_manager', 'purchase_finance'] })).toEqual([]);
+    const roles = ['purchase_manager', 'purchase_finance', 'purchase_storekeeper'];
+    expect(checkReferences(definitions, { roles })).toEqual([]);
+    expect(checkReferences(definitions, { roles: roles.slice(1) }).map((issue) => issue.elementId)).toEqual([
+      'approve',
+      'followup',
+    ]);
   });
 });
