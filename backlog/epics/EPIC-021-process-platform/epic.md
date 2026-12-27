@@ -92,7 +92,7 @@ owner: mmsh
 | [STORY-098](STORY-098-instance-page.md) | صفحه‌ی یک نمونه و کارهای مدیر فرایند | ۱ | todo |
 | [STORY-099](STORY-099-monitoring-alerts.md) | پایش و هشدارها | ۱ | in-progress |
 | [STORY-100](STORY-100-process-in-menus.md) | وصل کردن فرایند به منوها و «درخواست‌های من» | ۲ | todo |
-| [STORY-101](STORY-101-unified-inbox.md) | کارتابل یکپارچه در مرکز کار NocoBase | ۲ | todo |
+| [STORY-101](STORY-101-unified-inbox.md) | کارتابل یکپارچه در مرکز کار NocoBase | ۲ | in-progress |
 | [STORY-102](STORY-102-working-calendar.md) | تقویم کاری شمسی و مهلت کارها | ۲ | done |
 | [STORY-103](STORY-103-process-designer.md) | طراحی فرایند: انتخاب سازنده و ویرایشگر BPMN داخل NocoBase | ۳ | todo |
 | [STORY-104](STORY-104-properties-panel.md) | پنل ویژگی‌های فارسی و آگاه از NocoBase | ۳ | todo |

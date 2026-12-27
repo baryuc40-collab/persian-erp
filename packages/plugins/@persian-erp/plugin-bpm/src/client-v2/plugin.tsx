@@ -75,6 +75,23 @@ export class PluginBpmClientV2 extends Plugin {
 
     // The task inbox block of modern pages (STORY-082).
     this.flowEngine.registerModels({ BpmTaskInboxBlockModel });
+
+    // The engine's tasks in the task center, beside the workflows' own (STORY-101).
+    const tasks = workflow as { registerTaskType?: (key: string, options: unknown) => void } | undefined;
+    if (tasks?.registerTaskType) {
+      try {
+        const [{ useWorkflowTaskRecord }, { modernTaskType, TASK_TYPE }] = await Promise.all([
+          import('@nocobase/plugin-workflow/client-v2'),
+          import('./taskCenter'),
+        ]);
+        tasks.registerTaskType(
+          TASK_TYPE,
+          modernTaskType(this.app.apiClient as never, { useWorkflowTaskRecord: useWorkflowTaskRecord as never }),
+        );
+      } catch (err) {
+        console.warn('[plugin-bpm] BPMN tasks were left out of the task center.', err);
+      }
+    }
   }
 }
 

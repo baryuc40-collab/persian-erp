@@ -96,7 +96,7 @@ describe('bpm connection log', () => {
         id: 'd-1',
         processes: [{ id: 'p:1', key: 'purchase_request', name, version: 2, deploymentId: 'd-1' }],
       }),
-      listUserTasks: async () => [userTask],
+      searchUserTasks: async () => ({ items: [userTask], total: 1 }),
       getUserTask: async (id) => (id === userTask.id ? userTask : null),
       getTaskForm: async () => form,
       completeUserTask: async () => undefined,
@@ -179,7 +179,7 @@ describe('bpm connection log', () => {
   });
 
   it('logs a failed exchange with the status and translated message, and still answers with the error', async () => {
-    engine.listUserTasks = async () => {
+    engine.searchUserTasks = async () => {
       throw new BpmEngineError('The user of the BPMN engine may not do this: {{message}}', { message: 'no READ' }, 403);
     };
     const { agent, id } = await login(['purchase_manager']);
