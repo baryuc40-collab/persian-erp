@@ -112,6 +112,7 @@
   "There is no notification channel {{name}}": "کانال اعلان «{{name}}» وجود ندارد",
   "This incident cannot be tried again": "این خطا را نمی‌شود دوباره امتحان کرد",
   "The alerts are kept by the monitor and are read-only": "هشدارها را خود پایش نگه می‌دارد و فقط‌خواندنی‌اند",
+  "The leases of the timed work are kept by the plugin and are read-only": "نوبت کارهای زمان‌دار را خود پلاگین نگه می‌دارد و فقط‌خواندنی است",
   "There is one alert rule for each kind; a rule can only be changed": "برای هر نوع هشدار یک قاعده هست؛ قاعده فقط ویرایش می‌شود",
   "The limits of a rule must be whole numbers, 1 or more": "حدهای قاعده باید عدد صحیح 1 یا بیشتر باشند",
   "The roles and channels of a rule must be lists of names": "نقش‌ها و کانال‌های قاعده باید فهرستی از نام‌ها باشند",
