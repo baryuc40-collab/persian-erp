@@ -162,15 +162,22 @@ describe('bpm process designer', () => {
     const { body } = await agent.resource('bpmDesigns').validate({ values: { xml: PURCHASE } });
     const rules = (rule: string) => body.data.findings.filter((f) => f.rule === rule).map((f) => f.name);
     expect(rules('bpm/gateway-default')).toEqual(['تأیید شد؟', 'تأیید شد؟']);
-    expect(rules('bpm/service-task-workflow')).toEqual(['ثبت سفارش', 'ثبت رد', 'ثبت لغو']);
+    expect(rules('bpm/service-task-workflow')).toEqual([
+      'یادآوری به تأییدکننده',
+      'یادآوری به تأییدکننده',
+      'ثبت سفارش',
+      'ثبت تحویل',
+      'ثبت رد',
+      'ثبت لغو',
+    ]);
     expect(body.data.findings.find((f) => f.id === 'order').message).toBe(
       'No enabled workflow «BPMN service task» takes the type place-order',
     );
     // A warning does not keep the model from being deployed.
     expect(rules('bpmnlint/fake-join').length).toBeGreaterThan(0);
-    expect(body.data.errors).toBe(5);
+    expect(body.data.errors).toBe(8);
 
-    for (const topic of ['place-order', 'reject-request', 'cancel-request']) {
+    for (const topic of ['purchase-remind', 'place-order', 'purchase-received', 'reject-request', 'cancel-request']) {
       await app.db.getRepository('workflows').create({
         values: { title: topic, type: 'bpm-service-task', enabled: true, sync: true, config: { topic } },
       });

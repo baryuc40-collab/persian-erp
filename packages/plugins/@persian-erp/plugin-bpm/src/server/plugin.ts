@@ -6,6 +6,7 @@ import bpmAlertRulesCollection from './bpm-alert-rules-collection';
 import bpmAlertsCollection from './bpm-alerts-collection';
 import bpmCalendarsCollection from './bpm-calendars-collection';
 import bpmEventsCollection from './bpm-events-collection';
+import bpmHistoryCollection from './bpm-history-collection';
 import bpmHolidaysCollection from './bpm-holidays-collection';
 import bpmInstancesCollection from './bpm-instances-collection';
 import bpmDesignsCollection from './bpm-designs-collection';
@@ -21,9 +22,18 @@ import { BpmDesigner, DEPLOY_SNIPPET, DESIGNS_COLLECTION } from './designer';
 import { BpmEngine, BpmEngineError, EngineKind, ENGINES } from './engine';
 import { BpmEvents, EventFields, EVENTS_COLLECTION, TrackOptions } from './events';
 import { EngineSettings } from './http';
+import { BpmInstances, HISTORY_COLLECTION, INSTANCES_SNIPPET, MANAGER_ACTIONS } from './instances';
 import { BpmLeases, LEASES_COLLECTION } from './leases';
 import { MESSAGE_INSTRUCTION, SendMessageInstruction } from './message-instruction';
-import { BpmModels, isDeployable, isFormName, isModelName, MAX_MODEL_BYTES, ModelFile, MODELS_COLLECTION } from './models';
+import {
+  BpmModels,
+  isDeployable,
+  isFormName,
+  isModelName,
+  MAX_MODEL_BYTES,
+  ModelFile,
+  MODELS_COLLECTION,
+} from './models';
 import { BpmModuleProcesses } from './module-processes';
 import { ALERT_RULES_COLLECTION, ALERTS_COLLECTION, BpmMonitor } from './monitor';
 import { OperatonEngine } from './operaton';
@@ -48,8 +58,11 @@ const READ_ACTIONS = ['list', 'get', 'count', 'export'];
 const API_ACTIONS: Record<string, string[]> = {
   [EVENTS_COLLECTION]: READ_ACTIONS,
   [OUTBOX_COLLECTION]: [...READ_ACTIONS, 'resend', 'discard'],
-  // Kept by the plugin from the engine and the executions; «read again» compares one with its source now.
-  [INSTANCES_COLLECTION]: [...READ_ACTIONS, 'refresh'],
+  // Kept by the plugin from the engine and the executions; «read again» compares one with its source now. The page
+  // of one instance and the work of a process manager on it (STORY-098) are behind the snippet «manage instances».
+  [INSTANCES_COLLECTION]: [...READ_ACTIONS, 'refresh', ...MANAGER_ACTIONS],
+  // Written by the inbox and the work of a process manager (STORY-098).
+  [HISTORY_COLLECTION]: READ_ACTIONS,
   // Opened and resolved by the monitor (STORY-099).
   [ALERTS_COLLECTION]: READ_ACTIONS,
   // One rule for each kind of alert, made by the plugin; an administrator changes them.
@@ -67,6 +80,7 @@ const READ_ONLY_MESSAGES: Record<string, string> = {
   [EVENTS_COLLECTION]: 'The connection log is read-only',
   [OUTBOX_COLLECTION]: 'An outbox item can only be sent again or put aside',
   [INSTANCES_COLLECTION]: 'The process instances are kept by the plugin and are read-only',
+  [HISTORY_COLLECTION]: 'The history of an instance is kept by the plugin and is read-only',
   [ALERTS_COLLECTION]: 'The alerts are kept by the monitor and are read-only',
   [ALERT_RULES_COLLECTION]: 'There is one alert rule for each kind; a rule can only be changed',
   [DESIGNS_COLLECTION]: 'A process model is saved, checked and deployed in the process designer',
@@ -126,6 +140,9 @@ export class PluginBpmServer extends Plugin {
   /** The BPMN models of the process designer, bpmDesigns, and their deployment (STORY-103). */
   designer = new BpmDesigner(this);
 
+  /** The page of one instance and the work of a process manager on it, with bpmHistory (STORY-098). */
+  instances = new BpmInstances(this);
+
   /** The model and form files deployed from this install, bpmModels (STORY-106). */
   models = new BpmModels(this);
 
@@ -140,6 +157,7 @@ export class PluginBpmServer extends Plugin {
     this.db.collection(bpmHolidaysCollection);
     this.db.collection(bpmProcessesCollection);
     this.db.collection(bpmInstancesCollection);
+    this.db.collection(bpmHistoryCollection);
     this.db.collection(bpmAlertRulesCollection);
     this.db.collection(bpmAlertsCollection);
     this.db.collection(bpmLeasesCollection);
@@ -153,7 +171,10 @@ export class PluginBpmServer extends Plugin {
         `${CALENDARS_COLLECTION}:*`,
         `${HOLIDAYS_COLLECTION}:*`,
         ...Object.entries(API_ACTIONS).flatMap(([name, actions]) =>
-          actions.filter((action) => !DEPLOY_ACTIONS[name]?.includes(action)).map((action) => `${name}:${action}`),
+          actions
+            .filter((action) => !DEPLOY_ACTIONS[name]?.includes(action))
+            .filter((action) => !(name === INSTANCES_COLLECTION && MANAGER_ACTIONS.includes(action)))
+            .map((action) => `${name}:${action}`),
         ),
       ],
     });
@@ -163,6 +184,17 @@ export class PluginBpmServer extends Plugin {
       actions: [
         `${BPM_RESOURCE}:deploy`,
         ...Object.entries(DEPLOY_ACTIONS).flatMap(([name, actions]) => actions.map((action) => `${name}:${action}`)),
+      ],
+    });
+    // «Manage instances» (STORY-098): the page of one instance, with its history and connection log, and the work of a
+    // process manager. A role without it gets 403 from these actions, also with the snippet above.
+    this.app.acl.registerSnippet({
+      name: INSTANCES_SNIPPET,
+      actions: [
+        ...MANAGER_ACTIONS.map((action) => `${INSTANCES_COLLECTION}:${action}`),
+        ...READ_ACTIONS.map((action) => `${INSTANCES_COLLECTION}:${action}`),
+        ...READ_ACTIONS.map((action) => `${HISTORY_COLLECTION}:${action}`),
+        ...READ_ACTIONS.map((action) => `${EVENTS_COLLECTION}:${action}`),
       ],
     });
     // Open to every signed-in user; the actions return and accept only the user's own tasks (STORY-082).
@@ -275,6 +307,9 @@ export class PluginBpmServer extends Plugin {
       [`${INSTANCES_COLLECTION}:refresh`]: (ctx: Context, next: Next) => this.refreshInstanceAction(ctx, next),
       [`${DESIGNS_COLLECTION}:validate`]: (ctx: Context, next: Next) => this.designer.validateAction(ctx, next),
       [`${DESIGNS_COLLECTION}:deploy`]: (ctx: Context, next: Next) => this.designer.deployAction(ctx, next),
+      ...Object.fromEntries(
+        Object.entries(this.instances.actions).map(([name, action]) => [`${INSTANCES_COLLECTION}:${name}`, action]),
+      ),
     });
 
     // Not a collection, so the resource is defined here with its actions.
@@ -425,7 +460,8 @@ export class PluginBpmServer extends Plugin {
       ctx.throw(400, this.tr(ctx, 'This process is in the list already'));
     }
     values.key = key;
-    if (values.deadlines !== undefined && values.deadlines !== null) values.deadlines = this.checkDeadlines(ctx, values);
+    if (values.deadlines !== undefined && values.deadlines !== null)
+      values.deadlines = this.checkDeadlines(ctx, values);
     ctx.action.params.values = values;
   }
 
@@ -677,7 +713,9 @@ export class PluginBpmServer extends Plugin {
    */
   async deployAction(ctx: Context, next: Next) {
     const values = ctx.action.params.values || {};
-    const given: unknown[] = Array.isArray(values.files) ? values.files : [{ name: values.name, content: values.content }];
+    const given: unknown[] = Array.isArray(values.files)
+      ? values.files
+      : [{ name: values.name, content: values.content }];
     const files: ModelFile[] = given.map((file) => {
       const { name, content } = (file || {}) as Record<string, unknown>;
       return { name: typeof name === 'string' ? name.trim() : '', content: typeof content === 'string' ? content : '' };
