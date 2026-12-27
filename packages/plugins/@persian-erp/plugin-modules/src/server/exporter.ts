@@ -2,6 +2,7 @@ import type Application from '@nocobase/server';
 import type { Model } from '@nocobase/database';
 import { buildModuleFile, ModuleExportError, ModuleRecords, ownerOf } from '../shared/build';
 import { collectionFromConfig, collectRefs, emptyRefs, ModuleFile, ModuleInfo, modulePrefix } from '../shared/format';
+import { processesOf } from './processes';
 
 type Row = Record<string, any>;
 
@@ -30,8 +31,15 @@ const uidsOfModelTree = (model: Row, into: Set<string>) => {
   return into;
 };
 
-/** Reads the records of one module, following the boundary of docs/decisions/0005-erp-module-format.md. */
-export async function readModuleRecords(app: Application, moduleRow: ModuleRow): Promise<ModuleRecords> {
+/**
+ * Reads the records of one module, following the boundary of docs/decisions/0005-erp-module-format.md. A process
+ * whose model cannot go into the file stops the read, unless `lenient` (a removal, which needs no file).
+ */
+export async function readModuleRecords(
+  app: Application,
+  moduleRow: ModuleRow,
+  options: { lenient?: boolean } = {},
+): Promise<ModuleRecords> {
   const db = app.db;
   const has = (name: string) => !!db.getCollection(name);
   const prefix = modulePrefix(moduleRow.key);
@@ -204,6 +212,20 @@ export async function readModuleRecords(app: Application, moduleRow: ModuleRow):
     roles.push({ ...role, resources, scopes, routeIds: menu });
   }
 
+  // Processes of plugin-bpm (STORY-106): those that name the module, and the NocoBase processes of its workflows.
+  const provider = processesOf(app);
+  let bpmProcesses: Row[] = [];
+  if (provider) {
+    const { processes, problems } = await provider.read(
+      moduleRow.key,
+      workflows.map((workflow) => workflow.key),
+    );
+    if (problems.length && !options.lenient) {
+      throw new ModuleExportError(problems[0].message, problems[0].values || {});
+    }
+    bpmProcesses = processes;
+  }
+
   return {
     module: {
       key: moduleRow.key,
@@ -222,6 +244,7 @@ export async function readModuleRecords(app: Application, moduleRow: ModuleRow):
     workflows,
     roles,
     otherModules,
+    bpmProcesses,
   };
 }
 
