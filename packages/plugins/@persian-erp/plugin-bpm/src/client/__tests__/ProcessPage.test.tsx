@@ -72,7 +72,7 @@ const row = (id: number, step: string, more = {}) => ({
 function fakeApi(diagram: (params: any) => any) {
   const calls: { url: string; params: any }[] = [];
   const api: ProcessPageApi = {
-    request: vi.fn(async ({ url, params }) => {
+    request: vi.fn(async ({ url, params }: { url: string; params?: any }) => {
       calls.push({ url, params });
       if (url === 'bpmProcesses:list') return { data: { data: processes } };
       if (url === 'bpm:processDiagram') return { data: { data: await diagram(params) } };
