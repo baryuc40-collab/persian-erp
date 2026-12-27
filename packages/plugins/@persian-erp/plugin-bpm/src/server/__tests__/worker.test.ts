@@ -12,6 +12,9 @@ describe('service task worker', () => {
   let completed: string[];
   let failed: { id: string; retries: number; message: string }[];
   let fetchedTopics: string[][];
+  let extended: { id: string; lockMs: number }[];
+  // Tasks whose lock the engine will not extend.
+  let lost: Set<string>;
   // Tasks the engine will not take back, such as ones whose instance was cancelled meanwhile.
   let gone: Set<string>;
 
@@ -57,6 +60,8 @@ describe('service task worker', () => {
     failed = [];
     fetchedTopics = [];
     gone = new Set();
+    extended = [];
+    lost = new Set();
     const engine: Partial<BpmEngine> = {
       fetchServiceTasks: async (workerId, topics, max) => {
         fetchedTopics.push(topics.map((t) => t.name));
@@ -74,6 +79,16 @@ describe('service task worker', () => {
       },
       failServiceTask: async (workerId, id, error) => {
         failed.push({ id, retries: error.retries, message: error.message });
+      },
+      extendServiceTaskLock: async (workerId, id, lockMs) => {
+        if (lost.has(id)) {
+          throw new BpmEngineError(
+            'The BPMN engine answered {{status}}: {{message}}',
+            { status: 404, message: 'External task not found' },
+            404,
+          );
+        }
+        extended.push({ id, lockMs });
       },
     };
     bpm = app.pm.get(PluginBpmServer) as PluginBpmServer;
@@ -191,6 +206,57 @@ describe('service task worker', () => {
     }
     expect(polls).toBeGreaterThanOrEqual(3);
     expect(worker.status().error).toBe('The BPMN engine cannot be reached: {{reason}}');
+  });
+
+  // Workflows that take `ms` each and succeed, in place of real ones.
+  const slowWorkflows = (ms: number) => {
+    const workflowPlugin = app.pm.get('workflow') as unknown as { trigger: (...args: unknown[]) => unknown };
+    const trigger = workflowPlugin.trigger;
+    workflowPlugin.trigger = async () => {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      return { execution: { id: 1, status: 1 } };
+    };
+    return () => (workflowPlugin.trigger = trigger);
+  };
+
+  it('keeps the tasks of a batch locked while workflows run longer than the lock', async () => {
+    await serviceWorkflow('place-order', 'ordered');
+    const restore = slowWorkflows(200);
+    try {
+      const worker = new ServiceTaskWorker(bpm, { lockMs: 60 });
+      queue.push(task('t1'), task('t2'));
+      expect(await worker.runOnce()).toBe(2);
+    } finally {
+      restore();
+    }
+    expect(completed).toEqual(['t1', 't2']);
+    const times = (id: string) => extended.filter((e) => e.id === id).length;
+    // Every 30 ms while it runs or waits for its turn: t1 for 200 ms, t2 for 400 ms.
+    expect(times('t1')).toBeGreaterThanOrEqual(3);
+    expect(times('t2')).toBeGreaterThan(times('t1'));
+    expect(extended.every((e) => e.lockMs === 60)).toBe(true);
+    // Nothing is locked again once the batch is done.
+    const after = extended.length;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(extended.length).toBe(after);
+  });
+
+  it('lets go of a task whose lock the engine will not extend, and logs it once', async () => {
+    await serviceWorkflow('place-order', 'ordered');
+    const restore = slowWorkflows(150);
+    try {
+      const worker = new ServiceTaskWorker(bpm, { lockMs: 40 });
+      lost.add('t1');
+      queue.push(task('t1'));
+      await worker.runOnce();
+    } finally {
+      restore();
+    }
+    expect(extended).toEqual([]);
+    const rows = await app.db.getRepository('bpmEvents').find({ filter: { event: 'serviceTask.extendLock' } });
+    expect(rows.map((row) => [row.get('taskId'), row.get('status')])).toEqual([['t1', 'error']]);
+    // Its workflows still ran, and the report went to the engine, which decides whether it still takes it.
+    expect(completed).toEqual(['t1']);
   });
 
   it('splits business keys into collection and record ID', () => {
