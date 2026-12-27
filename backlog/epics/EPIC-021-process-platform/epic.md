@@ -94,7 +94,7 @@ owner: mmsh
 | [STORY-100](STORY-100-process-in-menus.md) | وصل کردن فرایند به منوها و «درخواست‌های من» | ۲ | todo |
 | [STORY-101](STORY-101-unified-inbox.md) | کارتابل یکپارچه در مرکز کار NocoBase | ۲ | todo |
 | [STORY-102](STORY-102-working-calendar.md) | تقویم کاری شمسی و مهلت کارها | ۲ | done |
-| [STORY-103](STORY-103-process-designer.md) | طراحی فرایند: انتخاب سازنده و ویرایشگر BPMN داخل NocoBase | ۳ | todo |
+| [STORY-103](STORY-103-process-designer.md) | طراحی فرایند: انتخاب سازنده و ویرایشگر BPMN داخل NocoBase | ۳ | in-review |
 | [STORY-104](STORY-104-properties-panel.md) | پنل ویژگی‌های فارسی و آگاه از NocoBase | ۳ | todo |
 | [STORY-105](STORY-105-versions-migration.md) | نسخه‌ها و انتقال نمونه‌ها | ۳ | todo |
 | [STORY-106](STORY-106-process-in-modules.md) | فرایند در ماژول ERP | ۳ | todo |
