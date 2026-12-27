@@ -397,7 +397,8 @@ export class BpmProcessPage {
         .map((id) => byId.get(String(id)))
         .filter(Boolean)
         .map((row) => {
-          const waitingSince = row.get('waitingSince');
+          // Since when it waits where it waits now, which the registry keeps for «My requests» too (STORY-100).
+          const waitingSince = row.get('stepStartedAt');
           const dueAt = row.get('dueAt');
           return {
             id: row.get('id'),

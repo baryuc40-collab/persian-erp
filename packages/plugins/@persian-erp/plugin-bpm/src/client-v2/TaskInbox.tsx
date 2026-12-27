@@ -264,7 +264,7 @@ export function TaskDrawer({
   );
 }
 
-export function TaskInbox({ api }: { api: TaskApi }) {
+export function TaskInbox({ api, processKey }: { api: TaskApi; processKey?: string }) {
   const { t, i18n } = useTranslation([pkg.name, 'client']);
   const [tasks, setTasks] = useState<TaskRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -274,7 +274,7 @@ export function TaskInbox({ api }: { api: TaskApi }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.request({ url: 'bpmTasks:list' });
+      const res = await api.request({ url: 'bpmTasks:list', params: processKey ? { processKey } : {} });
       setTasks(res.data?.data || []);
       setError(null);
     } catch (e) {
@@ -282,7 +282,7 @@ export function TaskInbox({ api }: { api: TaskApi }) {
     } finally {
       setLoading(false);
     }
-  }, [api]);
+  }, [api, processKey]);
 
   useEffect(() => {
     load();

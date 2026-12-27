@@ -240,7 +240,7 @@ describe('bpm process page', () => {
       .getRepository('bpmProcesses')
       .create({ values: { builder: 'camunda', key: 'purchase_request' } });
     const processId = process.get('id');
-    const waitingSince = new Date(Date.now() - 3 * HOUR);
+    const stepStartedAt = new Date(Date.now() - 3 * HOUR);
     await app.db.getRepository('roles').create({ values: { name: 'purchase_manager', title: 'مدیر خرید' } });
     await instanceRow({
       processId,
@@ -251,7 +251,7 @@ describe('bpm process page', () => {
       currentStepId: 'approve',
       requesterId: user.get('id'),
       assigneeId: manager.get('id'),
-      waitingSince,
+      stepStartedAt,
       dueAt: new Date(Date.now() - HOUR),
     });
     await instanceRow({
@@ -389,7 +389,8 @@ describe('bpm process page', () => {
     let state = base;
     bpm.createEngine = () => (({ getInstance: async () => state } as Partial<BpmEngine>) as BpmEngine);
     const since = async () =>
-      (await app.db.getRepository('bpmInstances').findOne({ filter: { instanceId: 'pi-1' } })).get('waitingSince');
+      (await app.db.getRepository('bpmInstances').findOne({ filter: { instanceId: 'pi-1' } }))
+        .get('stepStartedAt');
     await bpm.registry.refreshEngineInstance('pi-1');
     expect(new Date(await since()).toISOString()).toBe('2026-10-27T08:05:00.000Z');
     expect(process.get('id')).toBeTruthy();

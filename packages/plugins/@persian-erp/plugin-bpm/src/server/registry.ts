@@ -36,6 +36,7 @@ const TRACKED = [
   'status',
   'currentStep',
   'currentStepId',
+  'stepStartedAt',
   'assigneeId',
   'candidateGroups',
   'dueAt',
@@ -84,6 +85,46 @@ const collectionOf = (name: unknown) => {
   const [source, collection] = name.includes(':') ? name.split(':') : ['main', name];
   return source === 'main' ? collection : name;
 };
+
+export interface HistoryStep {
+  id: string;
+  name: string | null;
+  /** ISO dates in UTC; endedAt is null while it waits there. */
+  startedAt: string;
+  endedAt: string | null;
+}
+
+const iso = (value: unknown, fallback: Date) => {
+  const date = value ? new Date(value as string) : fallback;
+  return (Number.isNaN(date.getTime()) ? fallback : date).toISOString();
+};
+
+/**
+ * The values of a row with the steps it went through (STORY-100): when the current step changes, the one before ends
+ * and the new one starts, at the time its source gives or now; when the instance ends, so does its last step. Values
+ * that do not name the current step leave the history as it is.
+ */
+export function withHistory(row: Row | null, values: Values, now: Date): Values {
+  if (!('currentStepId' in values) && !('status' in values)) return values;
+  const history: HistoryStep[] = [...((row?.get('history') as HistoryStep[]) || [])];
+  const last = history[history.length - 1];
+  const open = last && !last.endedAt ? last : null;
+  const stepId =
+    'currentStepId' in values ? (values.currentStepId as string | null) : row?.get('currentStepId') ?? null;
+  const ended = 'status' in values && !OPEN_STATUSES.includes(values.status as string);
+  let stepStartedAt = (values.stepStartedAt ?? row?.get('stepStartedAt') ?? null) as unknown;
+  if (open && (open.id !== stepId || ended)) {
+    history[history.length - 1] = { ...open, endedAt: iso(ended ? values.endedAt : null, now) };
+  }
+  if (stepId && !ended && (!open || open.id !== stepId)) {
+    // A step of the engine that is not a user task has no time of its own: it started when this row saw it.
+    const startedAt = iso(values.stepStartedAt, now);
+    history.push({ id: stepId, name: (values.currentStep as string) ?? null, startedAt, endedAt: null });
+    stepStartedAt = startedAt;
+  }
+  if (!stepId || ended) stepStartedAt = null;
+  return { ...values, history, stepStartedAt };
+}
 
 /**
  * The process registry of STORY-095: keeps bpmInstances up to date for the processes of bpmProcesses. NocoBase
@@ -376,7 +417,7 @@ export class BpmRegistry {
       status,
       currentStep: node ? node.get('title') || node.get('type') : null,
       currentStepId: node ? node.get('key') : null,
-      waitingSince: job ? job.get('createdAt') : null,
+      stepStartedAt: job ? job.get('createdAt') : null,
       assigneeId: assignees[0] ?? null,
       candidateGroups: null,
       dueAt: due,
@@ -446,10 +487,11 @@ export class BpmRegistry {
     const [collection, recordId] = splitBusinessKey(state.businessKey);
     const task = state.tasks[0];
     const dues = state.tasks.map((t) => t.dueAt).filter(Boolean) as string[];
-    // Since when it waits: when its steps started, where the engine says (Camunda 8), else when its tasks were made.
+    // When it came to where it waits now: when its steps started, where the engine says (Camunda 8), else when its user
+    // tasks were made; the latest of them for steps side by side. Another step keeps the time its row first saw it.
     const started = state.steps.map((step) => step.startedAt).filter(Boolean) as string[];
     const created = state.tasks.map((t) => t.created).filter(Boolean) as string[];
-    const waitingFrom = (started.length ? started : created).sort()[0];
+    const stepStartedAt = (started.length ? started : created).sort().pop();
     return {
       processId: process.get('id'),
       processKey: state.processKey,
@@ -460,8 +502,7 @@ export class BpmRegistry {
       status: state.status,
       currentStep: state.steps.map((step) => step.name || step.id).join('، ') || null,
       currentStepId: state.steps.map((step) => step.id).join(',') || null,
-      // Else, such as a service task of Operaton, the time the plugin first saw it there (in upsert).
-      waitingSince: waitingFrom ?? undefined,
+      ...(stepStartedAt ? { stepStartedAt } : {}),
       assigneeId: userIdOf(task?.assignee),
       candidateGroups: state.tasks.length ? [...new Set(state.tasks.flatMap((t) => t.candidateGroups))] : null,
       dueAt: dues.length ? dues.sort()[0] : null,
@@ -480,18 +521,15 @@ export class BpmRegistry {
       async () => {
         const now = new Date();
         const row = await this.instances.findOne({ filter: { builder, instanceId } });
-        values = this.withWaitingSince(row, values, now);
+        values = withHistory(row, values, now);
         if (!row) {
           const created = await this.instances.create({ values: { ...values, builder, instanceId, syncedAt: now } });
           if (event) await this.log(event, instanceId, values, { created: true });
           return created;
         }
         const changed = TRACKED.filter((field) => field in values && !same(row.get(field), values[field]));
-        const update = Object.fromEntries(changed.map((field) => [field, values[field]]));
-        // The time it waits since follows the step and is not a change of its own in the log.
-        if ('waitingSince' in values && !same(row.get('waitingSince'), values.waitingSince)) {
-          update.waitingSince = values.waitingSince;
-        }
+        const update: Values = Object.fromEntries(changed.map((field) => [field, values[field]]));
+        if ('history' in values && !same(row.get('history'), values.history)) update.history = values.history;
         await this.instances.update({ filterByTk: row.get('id'), values: { ...update, syncedAt: now } });
         if (event && changed.length) {
           await this.log(event, instanceId, values, {
@@ -503,20 +541,6 @@ export class BpmRegistry {
       },
       30 * 1000,
     );
-  }
-
-  /**
-   * Since when an instance waits at its step: what its source says, else the time it waited there already when the step
-   * stays the same, else now (or its start, for an instance first seen there). Nothing when no step is given.
-   */
-  private withWaitingSince(row: Row | null, values: Values, now: Date): Values {
-    if (!('currentStepId' in values) || values.waitingSince !== undefined) return values;
-    let waitingSince: unknown = null;
-    if (values.currentStepId) {
-      const kept = row && same(row.get('currentStepId'), values.currentStepId) ? row.get('waitingSince') : null;
-      waitingSince = kept ?? (row ? now : values.startedAt ?? now);
-    }
-    return { ...values, waitingSince };
   }
 
   private async log(event: string, instanceId: string, values: Values, detail: Record<string, unknown>) {
