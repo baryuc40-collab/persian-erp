@@ -230,10 +230,14 @@ export class Camunda8Engine implements BpmEngine {
       .filter((row: ElementCount) => row.active || row.incidents);
   }
 
+  // The newest first, so DURATION_ROWS keeps the latest. Tested on 8.10.7.
   async elementDurations(definitionId: string, since: Date) {
     const rows = await this.searchAll(
       '/element-instances/search',
-      { filter: { processDefinitionKey: definitionId, state: 'COMPLETED', startDate: { $gt: since.toISOString() } } },
+      {
+        filter: { processDefinitionKey: definitionId, state: 'COMPLETED', startDate: { $gt: since.toISOString() } },
+        sort: [{ field: 'startDate', order: 'desc' }],
+      },
       DURATION_ROWS,
     );
     return averageDurations(

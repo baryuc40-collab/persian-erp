@@ -28,8 +28,8 @@ export default defineCollection({
     // Where it waits now, in words and as the IDs of the model; several when it runs in parallel.
     { type: 'string', name: 'currentStep' },
     { type: 'string', name: 'currentStepId' },
-    // Since when it waits where it waits now (STORY-097): when its open task or job was made, else when the plugin
-    // first saw it there.
+    // Since when it waits where it waits now (STORY-097): when its step started (Camunda 8), or its open task or job
+    // was made, else when the plugin first saw it there.
     { type: 'date', name: 'waitingSince' },
     { type: 'belongsTo', name: 'assignee', target: 'users', foreignKey: 'assigneeId', onDelete: 'SET NULL' },
     // Role names that may take the open task.
