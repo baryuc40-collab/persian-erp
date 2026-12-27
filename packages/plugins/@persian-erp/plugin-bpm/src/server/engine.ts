@@ -158,6 +158,10 @@ export interface BpmEngine {
     variables: Variables,
     options: { ttlMs: number; messageId: string },
   ): Promise<{ delivered: boolean }>;
+  /**
+   * The open user tasks of a business key, or of candidate groups or an assignee. When the filter names candidate groups,
+   * a task's `candidateGroups` may hold only those of them it has (Operaton), which is what the inbox checks.
+   */
   listUserTasks(filter: { candidateGroups?: string[]; assignee?: string; businessKey?: string }): Promise<UserTask[]>;
   getUserTask(taskId: string): Promise<UserTask | null>;
   /** The form fields of the task in its model; none when the model declares no form. */
@@ -166,6 +170,11 @@ export interface BpmEngine {
   /** Sets the due date of an open user task, an ISO date, or clears it with null; a task no longer open is left alone. */
   setTaskDueDate(taskId: string, dueAt: string | null): Promise<void>;
   fetchServiceTasks(workerId: string, topics: { name: string; lockMs: number }[], max: number): Promise<ServiceTask[]>;
+  /**
+   * Keeps a fetched service task locked to the worker for `lockMs` more from now, so a workflow that runs longer than
+   * the first lock does not let the engine give the task to another worker meanwhile.
+   */
+  extendServiceTaskLock(workerId: string, taskId: string, lockMs: number): Promise<void>;
   completeServiceTask(workerId: string, taskId: string, variables?: Variables): Promise<void>;
   failServiceTask(
     workerId: string,
