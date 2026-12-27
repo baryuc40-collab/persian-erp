@@ -518,6 +518,11 @@ export class Camunda8Engine implements BpmEngine {
     }
   }
 
+  // The new timeout of a job counts from now (PATCH /v2/jobs/{jobKey}).
+  async extendServiceTaskLock(workerId: string, taskId: string, lockMs: number) {
+    await this.call('PATCH', `/jobs/${encodeURIComponent(taskId)}`, { changeset: { timeout: lockMs } });
+  }
+
   async completeServiceTask(workerId: string, taskId: string, variables: Variables = {}) {
     await this.call('POST', `/jobs/${encodeURIComponent(taskId)}/completion`, { variables });
   }
