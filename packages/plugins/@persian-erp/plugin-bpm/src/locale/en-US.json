@@ -112,6 +112,7 @@
   "There is no notification channel {{name}}": "There is no notification channel {{name}}",
   "This incident cannot be tried again": "This incident cannot be tried again",
   "The alerts are kept by the monitor and are read-only": "The alerts are kept by the monitor and are read-only",
+  "The leases of the timed work are kept by the plugin and are read-only": "The leases of the timed work are kept by the plugin and are read-only",
   "There is one alert rule for each kind; a rule can only be changed": "There is one alert rule for each kind; a rule can only be changed",
   "The limits of a rule must be whole numbers, 1 or more": "The limits of a rule must be whole numbers, 1 or more",
   "The roles and channels of a rule must be lists of names": "The roles and channels of a rule must be lists of names",
