@@ -413,6 +413,8 @@ const ModelEditor = ({
   const [simulating, setSimulating] = useState(false);
   const [openError, setOpenError] = useState('');
   const [elements, setElements] = useState<ModelElement[]>([]);
+  // The editor and its file load after the page; until then its buttons wait.
+  const [ready, setReady] = useState(false);
   // The file of the editor is set once per model; later changes stay in bpmn-js.
   const xml = useMemo(() => model.xml, [model.id, model.processId]);
 
@@ -531,7 +533,6 @@ const ModelEditor = ({
             }}
             style={{ inlineSize: 280 }}
           />
-          <code dir="ltr">{model.processId}</code>
           {model.status === 'deployed' && !dirty ? (
             <Tag color="green">{t('Deployed, version {{version}}', { version: model.version })}</Tag>
           ) : (
@@ -540,32 +541,38 @@ const ModelEditor = ({
         </Space>
       }
       extra={
-        <Space wrap>
-          <Space>
-            <Switch checked={simulating} onChange={(active) => editor.current?.simulate(active)} />
-            <span>{t('Test run')}</span>
-          </Space>
-          <Button onClick={download}>{t('Download')}</Button>
-          <Button onClick={check} loading={busy === 'check'}>
-            {t('Check the model')}
-          </Button>
-          <Button onClick={save} loading={busy === 'save'} disabled={!dirty}>
-            {t('Save draft')}
-          </Button>
-          {canDeploy ? (
-            <Button
-              type="primary"
-              onClick={deploy}
-              loading={busy === 'deploy'}
-              disabled={!!deployReason || model.id === null}
-              title={deployReason || undefined}
-            >
-              {t('Deploy a new version')}
-            </Button>
-          ) : null}
-        </Space>
+        <Typography.Text type="secondary">
+          {t('Process ID')}: <code dir="ltr">{model.processId}</code>
+        </Typography.Text>
       }
     >
+      <Space wrap style={{ marginBlockEnd: 16 }}>
+        <Button onClick={save} loading={busy === 'save'} disabled={!ready || !dirty}>
+          {t('Save draft')}
+        </Button>
+        <Button onClick={check} loading={busy === 'check'} disabled={!ready}>
+          {t('Check the model')}
+        </Button>
+        {canDeploy ? (
+          <Button
+            type="primary"
+            onClick={deploy}
+            loading={busy === 'deploy'}
+            disabled={!ready || !!deployReason || model.id === null}
+            title={deployReason || undefined}
+          >
+            {t('Deploy a new version')}
+          </Button>
+        ) : null}
+        <Button onClick={download} disabled={!ready}>
+          {t('Download')}
+        </Button>
+        <Space>
+          <Switch checked={simulating} disabled={!ready} onChange={(active) => editor.current?.simulate(active)} />
+          <span>{t('Test run')}</span>
+        </Space>
+        {deployReason && canDeploy ? <Typography.Text type="secondary">{deployReason}</Typography.Text> : null}
+      </Space>
       {openError ? <Alert type="error" showIcon message={openError} style={{ marginBlockEnd: 16 }} /> : null}
       {findings && findings.length ? (
         <Alert
@@ -579,6 +586,7 @@ const ModelEditor = ({
           description={
             <List
               size="small"
+              style={{ maxBlockSize: 240, overflowY: 'auto' }}
               dataSource={findings}
               renderItem={(finding) => (
                 <List.Item
@@ -615,6 +623,7 @@ const ModelEditor = ({
               setOpenError(t('The BPMN file could not be opened: {{error}}', { error: error.message }))
             }
             onSimulate={setSimulating}
+            onReady={() => setReady(true)}
           />
         </Suspense>
       </div>

@@ -12,8 +12,12 @@ import { DesignerApi, hasSnippet, ProcessDesignerPage } from '../ProcessDesigner
 const editor = vi.hoisted(() => ({ marked: [] as unknown[], simulate: vi.fn(), changed: null as null | (() => void) }));
 
 vi.mock('../designer/BpmnEditor', () => ({
-  default: forwardRef(function StandIn({ xml, onChange }: { xml: string; onChange: () => void }, ref) {
+  default: forwardRef(function StandIn(
+    { xml, onChange, onReady }: { xml: string; onChange: () => void; onReady: () => void },
+    ref,
+  ) {
     editor.changed = onChange;
+    React.useEffect(() => onReady(), [xml]);
     useImperativeHandle(ref, () => ({
       getXml: async () => xml,
       mark: (findings: unknown[]) => (editor.marked = findings),

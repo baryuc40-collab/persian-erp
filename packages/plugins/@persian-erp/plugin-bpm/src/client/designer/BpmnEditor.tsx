@@ -75,6 +75,8 @@ export interface BpmnEditorProps {
   onError?: (error: Error) => void;
   /** Called when the token simulation is turned on or off, also from its own button on the canvas. */
   onSimulate?: (active: boolean) => void;
+  /** Called when the file is on the canvas and the editor can be used. */
+  onReady?: () => void;
 }
 
 type Shape = { id: string; type: string; businessObject: any; outgoing?: unknown[] };
@@ -83,15 +85,15 @@ const extension = (bo: any, type: string) =>
   (bo?.extensionElements?.values || []).find((value: any) => value.$instanceOf?.(type)) || null;
 
 const BpmnEditor = forwardRef<BpmnEditorHandle, BpmnEditorProps>(function BpmnEditor(
-  { xml, lang, onChange, onError, onSimulate },
+  { xml, lang, onChange, onError, onSimulate, onReady },
   ref,
 ) {
   const canvasRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const modelerRef = useRef<any>(null);
   const marked = useRef<{ id: string; marker: string }[]>([]);
-  const handlers = useRef({ onChange, onError, onSimulate });
-  handlers.current = { onChange, onError, onSimulate };
+  const handlers = useRef({ onChange, onError, onSimulate, onReady });
+  handlers.current = { onChange, onError, onSimulate, onReady };
 
   useEffect(() => {
     const modeler = new BpmnModeler({
@@ -128,7 +130,15 @@ const BpmnEditor = forwardRef<BpmnEditorHandle, BpmnEditorProps>(function BpmnEd
     modeler
       .importXML(xml)
       .then(() => {
-        if (current) modeler.get('canvas').zoom('fit-viewport', 'auto');
+        if (!current) return;
+        // The whole diagram in view, a little smaller and to the right, so the palette on the left covers none of it.
+        const canvas = modeler.get('canvas');
+        canvas.zoom('fit-viewport', 'auto');
+        const palette = canvasRef.current?.querySelector('.djs-palette') as HTMLElement | null;
+        const zoom = canvas.zoom() * 0.85;
+        canvas.zoom(zoom, 'auto');
+        if (palette) canvas.scroll({ dx: palette.offsetWidth / 2, dy: 0 });
+        handlers.current.onReady?.();
       })
       .catch((error: Error) => current && handlers.current.onError?.(error));
     return () => {
@@ -149,11 +159,17 @@ const BpmnEditor = forwardRef<BpmnEditorHandle, BpmnEditorProps>(function BpmnEd
         if (!canvas) return;
         for (const { id, marker } of marked.current) if (registry.get(id)) canvas.removeMarker(id, marker);
         marked.current = [];
+        // One mark for each element: an error before a warning.
+        const marks = new Map<string, string>();
         for (const finding of findings) {
           if (!finding.id || !registry.get(finding.id) || registry.get(finding.id).type === 'bpmn:Process') continue;
-          const marker = finding.category === 'error' ? ERROR_MARKER : WARNING_MARKER;
-          canvas.addMarker(finding.id, marker);
-          marked.current.push({ id: finding.id, marker });
+          if (finding.category === 'error' || !marks.has(finding.id)) {
+            marks.set(finding.id, finding.category === 'error' ? ERROR_MARKER : WARNING_MARKER);
+          }
+        }
+        for (const [id, marker] of marks) {
+          canvas.addMarker(id, marker);
+          marked.current.push({ id, marker });
         }
       },
       select(id) {
