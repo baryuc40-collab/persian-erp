@@ -218,5 +218,7 @@
   "Only the one who took this task can give it back": "Only the one who took this task can give it back",
   "This task has no group to give it back to": "This task has no group to give it back to",
   "The form of this task is not valid: {{message}}": "The form of this task is not valid: {{message}}",
-  "The record of this task is not in {{collection}}": "The record of this task is not in {{collection}}"
+  "The record of this task is not in {{collection}}": "The record of this task is not in {{collection}}",
+  "The deployed models are kept by the plugin and are read-only": "The deployed models are kept by the plugin and are read-only",
+  "Module removal": "Module removal"
 }

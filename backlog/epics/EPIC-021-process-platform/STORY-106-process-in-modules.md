@@ -2,7 +2,7 @@
 id: STORY-106
 epic: EPIC-021
 title: فرایند در ماژول ERP
-status: todo
+status: in-progress
 model: opus
 ---
 
@@ -26,6 +26,19 @@ model: opus
 - ماژول نمونه‌ی `modules/purchase` فرایندش را از `bpmn/purchase-request.bpmn` (نسخه‌ی Camunda 8 پس از STORY-092) با خود می‌برد.
 - این پیشنهاد ۴ [گزارش PoC](../../../docs/research/bpmn-poc.md#پیشنهاد) است.
 - شاهد نیاز: در نصب تولید، یک درخواست خرید پیش از استقرار مدل `purchase-request.bpmn` ثبت شد؛ شروع فرایند در صف ارسال «ناموفق» ماند تا با استقرار دستی مدل رفع شد (۷ آبان ۱۴۰۵). دقیقاً همان رفتاری که این استوری برای ورود ماژول می‌خواهد (استقرار خودکار مدل، یا رد روشن در نصب بی‌موتور) اینجا هم برای استقرار اول/دستی لازم است.
+
+## پیاده‌سازی
+- **قالب:** کلید اختیاری `bpmProcesses` و `requires.processBuilders` ([تصمیم ۰۰۰۵، بخش فرایندها](../../../docs/decisions/0005-erp-module-format.md#فرایندها)). فایل‌های بی‌فرایند همان می‌مانند.
+- **مدل:** plugin-bpm هر استقرار را با نام فایل در مجموعه‌ی تازه‌ی `bpmModels` نگه می‌دارد و خروجی مدل و فرم‌ها را از آن برمی‌دارد. `bpm:deploy` چند فایل را با `values.files` در یک استقرار می‌گیرد.
+- **جای منو:** فیلد تازه‌ی `bpmProcesses.menuSchemaUid`، که در فایل `ref` مسیر ماژول می‌شود. STORY-100 آن را پر می‌کند.
+- **مرز:** plugin-modules بی‌وابستگی به plugin-bpm، از راه `moduleProcesses` آن پلاگین (`module-processes.ts`) کار می‌کند.
+- **لغو:** `BpmEngine.cancelInstance` در Camunda 8 (`/v2/process-instances/{key}/cancellation`) و Operaton (`DELETE /process-instance/{id}` با `deleteReason`). اجرای NocoBase با `abortExecution` خود plugin-workflow.
+- **قاعده‌ی M009** در `tools/check-module` و [استاندارد ماژول](../../../docs/modules/standard.md#m009).
+- **ماژول نمونه:** `modules/purchase` نسخه‌ی 2.1.0 با `build.js` روی Camunda 8.10 دوباره ساخته شد و مدل و دو فرم را با خود دارد. e2e خرید دیگر مدل را دستی مستقر نمی‌کند.
+
+## پرسش‌های باز
+- **مدل‌های مستقرشده پیش از این استوری** در `bpmModels` نیستند. خروجی ماژولی که چنین فرایندی دارد، می‌گوید مدل را دوباره مستقر کنید. پیش‌فرض: همین پیام، بدون خواندن مدل از موتور.
+- **Operaton:** فرم Camunda نمی‌گیرد، پس ماژول «درخواست خرید» فقط در نصب با Camunda 8 وارد می‌شود. پیش‌فرض: همین؛ مدل `bpmn/operaton` برای استقرار دستی می‌ماند.
 
 ## آزمون
 - آزمون خودکار: آزمون سرور برای خروجی، ورود، ارتقا و حذف با هر دو سازنده؛ `yarn test:tools` برای قاعده‌ی تازه.

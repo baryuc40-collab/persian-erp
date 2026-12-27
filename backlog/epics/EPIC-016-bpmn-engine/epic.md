@@ -58,10 +58,10 @@ owner: mmsh
 ## استوری‌ها
 | شناسه | عنوان | وضعیت |
 | --- | --- | --- |
-| [STORY-078](STORY-078-engine-decision.md) | تصمیم موتور BPMN و طراحی اتصال | in-review |
-| [STORY-079](STORY-079-bpm-plugin-and-engine.md) | Operaton در محیط توسعه و پلاگین plugin-bpm | in-review |
-| [STORY-080](STORY-080-start-process-node.md) | نود گردش‌کار «شروع فرایند BPMN» | in-review |
-| [STORY-081](STORY-081-service-task-worker.md) | Worker کارهای سرویس روی مجموعه‌ها | in-review |
-| [STORY-082](STORY-082-task-inbox.md) | کارتابل فارسی | in-review |
-| [STORY-083](STORY-083-purchase-request-poc.md) | فرایند نمونه‌ی «درخواست خرید» و بازبینی امنیت | in-review |
-| [STORY-107](STORY-107-purchase-request-two-tier-approval.md) | فرایند «درخواست خرید» حرفه‌ای‌تر؛ تأیید دومرحله‌ای، لغو، داده‌ی نمونه و راهنما | in-review |
+| [STORY-078](STORY-078-engine-decision.md) | تصمیم موتور BPMN و طراحی اتصال | done |
+| [STORY-079](STORY-079-bpm-plugin-and-engine.md) | Operaton در محیط توسعه و پلاگین plugin-bpm | done |
+| [STORY-080](STORY-080-start-process-node.md) | نود گردش‌کار «شروع فرایند BPMN» | done |
+| [STORY-081](STORY-081-service-task-worker.md) | Worker کارهای سرویس روی مجموعه‌ها | done |
+| [STORY-082](STORY-082-task-inbox.md) | کارتابل فارسی | done |
+| [STORY-083](STORY-083-purchase-request-poc.md) | فرایند نمونه‌ی «درخواست خرید» و بازبینی امنیت | done |
+| [STORY-107](STORY-107-purchase-request-two-tier-approval.md) | فرایند «درخواست خرید» حرفه‌ای‌تر؛ تأیید دومرحله‌ای، لغو، داده‌ی نمونه و راهنما | done |

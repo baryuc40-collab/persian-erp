@@ -218,5 +218,7 @@
   "Only the one who took this task can give it back": "فقط کسی که این کار را برداشته می‌تواند آن را پس بدهد",
   "This task has no group to give it back to": "این کار گروهی ندارد که به آن پس داده شود",
   "The form of this task is not valid: {{message}}": "فرم این کار درست نیست: {{message}}",
-  "The record of this task is not in {{collection}}": "رکورد این کار در {{collection}} نیست"
+  "The record of this task is not in {{collection}}": "رکورد این کار در {{collection}} نیست",
+  "The deployed models are kept by the plugin and are read-only": "مدل‌های مستقرشده را خود پلاگین نگه می‌دارد و فقط‌خواندنی‌اند",
+  "Module removal": "حذف ماژول"
 }

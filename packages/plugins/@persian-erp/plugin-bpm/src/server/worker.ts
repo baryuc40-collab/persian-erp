@@ -14,7 +14,11 @@ interface WorkflowPlugin {
 export interface WorkerOptions {
   /** Milliseconds between two polls when there was nothing to do. */
   interval: number;
-  /** How long a fetched task stays locked to this worker. */
+  /**
+   * How long a fetched task stays locked to this worker. The worker locks the tasks of its batch again every half of
+   * it until they are done, so it bounds how soon another worker gets a task after this one stopped, not how long a
+   * workflow may run.
+   */
   lockMs: number;
   maxTasks: number;
   /** Retries a task gets when its first run fails, and the wait before the next one. */
@@ -130,20 +134,66 @@ export class ServiceTaskWorker {
       this.options.maxTasks,
     );
     this.lastFetchAt = new Date();
-    for (const task of tasks) {
-      try {
-        await this.handle(engine, task, byTopic.get(task.topic) || []);
-      } catch (error) {
-        // One task the engine would not take back, such as one whose instance was cancelled meanwhile, must not hold up
-        // the others of the batch until their locks run out, nor read as the engine being down. The connection log
-        // already has the failed exchange.
-        this.logger.warn(`bpm worker: the service task ${task.id} was not finished: ${(error as Error).message}`, {
-          module: 'bpm',
-          taskId: task.id,
-        });
+    // The tasks of the batch stay locked while it runs: the ones that wait for their turn as well as the one whose
+    // workflows run now, however long those take.
+    const held = new Map(tasks.map((task) => [task.id, task]));
+    const renewal = setInterval(() => this.renew(engine, held), Math.max(Math.floor(this.options.lockMs / 2), 1));
+    try {
+      for (const task of tasks) {
+        try {
+          await this.handle(engine, task, byTopic.get(task.topic) || []);
+        } catch (error) {
+          // One task the engine would not take back, such as one whose instance was cancelled meanwhile, must not hold
+          // up the others of the batch until their locks run out, nor read as the engine being down. The connection log
+          // already has the failed exchange.
+          this.logger.warn(`bpm worker: the service task ${task.id} was not finished: ${(error as Error).message}`, {
+            module: 'bpm',
+            taskId: task.id,
+          });
+        } finally {
+          held.delete(task.id);
+        }
       }
+    } finally {
+      clearInterval(renewal);
     }
     return tasks.length;
+  }
+
+  /**
+   * Locks the tasks still held for another lockMs. A task whose lock cannot be kept, such as one whose instance was
+   * cancelled, is let go and logged; its workflows still run, and the engine refuses the report if another worker has
+   * it by then.
+   */
+  private async renew(engine: BpmEngine, held: Map<string, ServiceTask>) {
+    await Promise.all(
+      [...held.values()].map(async (task) => {
+        try {
+          await engine.extendServiceTaskLock(this.workerId, task.id, this.options.lockMs);
+        } catch (error) {
+          // Finished meanwhile: the engine no longer knows the task, which is no failure.
+          if (!held.has(task.id)) return;
+          held.delete(task.id);
+          const message = (error as Error).message;
+          this.logger.warn(`bpm worker: the lock of the service task ${task.id} was not kept: ${message}`, {
+            module: 'bpm',
+            taskId: task.id,
+          });
+          await this.bpm.events
+            .fail(
+              'serviceTask.extendLock',
+              {
+                processKey: task.processKey,
+                businessKey: task.businessKey,
+                instanceId: task.processInstanceId,
+                taskId: task.id,
+              },
+              error,
+            )
+            .catch(() => undefined);
+        }
+      }),
+    );
   }
 
   // One correlation ID from receiving the task to reporting on it; the workflows get it in their context too.
