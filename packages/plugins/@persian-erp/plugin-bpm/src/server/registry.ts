@@ -487,6 +487,11 @@ export class BpmRegistry {
     const [collection, recordId] = splitBusinessKey(state.businessKey);
     const task = state.tasks[0];
     const dues = state.tasks.map((t) => t.dueAt).filter(Boolean) as string[];
+    // When it came to where it waits now: when its steps started, where the engine says (Camunda 8), else when its user
+    // tasks were made; the latest of them for steps side by side. Another step keeps the time its row first saw it.
+    const started = state.steps.map((step) => step.startedAt).filter(Boolean) as string[];
+    const created = state.tasks.map((t) => t.created).filter(Boolean) as string[];
+    const stepStartedAt = (started.length ? started : created).sort().pop();
     return {
       processId: process.get('id'),
       processKey: state.processKey,
@@ -497,8 +502,7 @@ export class BpmRegistry {
       status: state.status,
       currentStep: state.steps.map((step) => step.name || step.id).join('، ') || null,
       currentStepId: state.steps.map((step) => step.id).join(',') || null,
-      // The engine says when a user task was made; another step keeps the time its row first saw it.
-      ...(task?.created ? { stepStartedAt: task.created } : {}),
+      ...(stepStartedAt ? { stepStartedAt } : {}),
       assigneeId: userIdOf(task?.assignee),
       candidateGroups: state.tasks.length ? [...new Set(state.tasks.flatMap((t) => t.candidateGroups))] : null,
       dueAt: dues.length ? dues.sort()[0] : null,

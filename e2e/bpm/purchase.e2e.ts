@@ -1,7 +1,7 @@
 import { Browser, expect, Locator, Page, test } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
-import { Api, apiAs, enablePersian } from '../helpers';
+import { Api, apiAs, enablePersian, openAs } from '../helpers';
 import { removeImportedModule } from '../modules/remove-module';
 
 // The purchase request of the BPMN proof of concept (STORY-083), end to end against a real engine: the «درخواست
@@ -513,4 +513,61 @@ test('an approval left open reminds the users of its role, and stays open (STORY
   } finally {
     await api.call(`workflows:destroy?filterByTk=${workflow.id}`);
   }
+});
+
+// The page of one process (STORY-097): the badges on the diagram are the engine's own numbers, and a click on a step
+// lists its open instances. Camunda 8 only: the model of Operaton has no diagram (no BPMN DI).
+test('the process page shows the instances at each step of the purchase request (STORY-097)', async ({
+  page,
+  playwright,
+  baseURL,
+}) => {
+  test.setTimeout(300 * 1000);
+  const api = await apiAs(playwright, baseURL as string);
+  const { engine } = await api.call('bpm:getSettings');
+  test.skip(engine !== 'camunda8', 'The diagram of the purchase request is drawn for Camunda 8');
+  let [bpmProcess] = await api.call(`bpmProcesses:list?${query({ builder: 'camunda', key: 'purchase_request' })}`);
+  bpmProcess ||= await api.call('bpmProcesses:create', { builder: 'camunda', key: 'purchase_request' });
+  for (const title of [`قفسه ${run}`, `کمد ${run}`]) {
+    await api.call(`${COLLECTION}:create`, { title, amount: 5000000, description: 'آزمون صفحه‌ی فرایند' });
+  }
+
+  // The numbers of the page are those of the engine's statistics, which Operate shows too.
+  const engineUrl = process.env.BPM_E2E_ENGINE_URL || 'http://localhost:18088';
+  const auth = `Basic ${Buffer.from(`nocobase:${process.env.BPM_ENGINE_PASSWORD || 'secret'}`).toString('base64')}`;
+  const diagramOf = () => api.call(`bpm:processDiagram?processId=${bpmProcess.id}`);
+  const current = (await diagramOf()).versions.find((v: { current: boolean }) => v.current);
+  const statistics = async (): Promise<{ elementId: string; active: number; incidents: number }[]> => {
+    const res = await api.request.post(`${engineUrl}/v2/process-definitions/${current.id}/statistics/element-instances`, {
+      headers: { Authorization: auth },
+      data: {},
+    });
+    expect(res.ok()).toBeTruthy();
+    return (await res.json()).items;
+  };
+  const approveOf = async () => (await statistics()).find((item) => item.elementId === 'approve')?.active ?? 0;
+  await eventually(async () => {
+    const [diagram, items] = await Promise.all([diagramOf(), statistics()]);
+    expect(items.find((item) => item.elementId === 'approve')?.active).toBeGreaterThanOrEqual(2);
+    for (const item of items.filter((i) => i.active || i.incidents)) {
+      expect(diagram.steps[item.elementId]).toMatchObject({ active: item.active, incidents: item.incidents });
+    }
+  });
+
+  // The page reads the engine as it opens, so its badge is the engine's number of that moment. Instances of other
+  // runs may still come or go meanwhile, so the two are read again until they agree.
+  await openAs(page, 'fa-IR', `/admin/settings/bpm/process?process=${bpmProcess.id}`);
+  const badge = page.locator('.djs-overlays[data-container-id="approve"] .bpm-badge-active');
+  await eventually(async () => {
+    const expected = await approveOf();
+    await page.reload();
+    await expect(badge).toHaveText(String(expected), { timeout: 10000 });
+  });
+  await expect(page.locator('.bjs-powered-by')).toBeVisible();
+  await page.locator('[data-element-id="approve"]').first().click();
+  await expect(page.getByText('نمونه‌های باز در «تأیید مدیر»')).toBeVisible();
+  const rows = page.locator('.ant-table-tbody tr.ant-table-row');
+  await expect(rows.first()).toContainText('تأیید مدیر');
+  await expect(rows.filter({ hasText: 'ثبت سفارش' })).toHaveCount(0);
+  await api.request.dispose();
 });
