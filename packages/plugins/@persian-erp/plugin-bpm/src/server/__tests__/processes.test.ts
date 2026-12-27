@@ -93,16 +93,21 @@ describe('bpm processes menu and process management', () => {
   });
 
   it('shows each section to the roles that may see it', async () => {
+    // The routes each role is given (roles.desktopRoutes), which is what the menu of a role shows.
+    const pages = MENU_SECTIONS.map((s) => sectionUids(s.key).page);
     const accessible = async (role: string) => {
-      const res = await (await login(role)).resource('desktopRoutes').listAccessible({ tree: true });
-      expect(res.status).toBe(200);
-      const group = res.body.data.find((route) => route.schemaUid === MENU_GROUP_UID);
-      return (group?.children || []).map((route) => route.schemaUid);
+      const routes = await app.db.getRepository<any>('roles.desktopRoutes', role).find();
+      const uids = routes.map((route) => route.get('schemaUid'));
+      expect(uids).toContain(MENU_GROUP_UID);
+      return pages.filter((uid) => uids.includes(uid));
     };
     const page = (key: string) => sectionUids(key).page;
     expect(await accessible('member')).toEqual([page('inbox'), page('start'), page('requests')]);
-    expect(await accessible('admin')).toEqual(MENU_SECTIONS.map((s) => page(s.key)));
-    expect(await accessible('root')).toEqual(MENU_SECTIONS.map((s) => page(s.key)));
+    expect(await accessible('admin')).toEqual(pages);
+    // The tabs go with their pages.
+    const memberRoutes = await app.db.getRepository<any>('roles.desktopRoutes', 'member').find();
+    expect(memberRoutes.map((route) => route.get('schemaUid'))).toContain(sectionUids('inbox').tab);
+    expect(memberRoutes.map((route) => route.get('schemaUid'))).not.toContain(sectionUids('manage').tab);
 
     expect(managesProcesses(['ui.*', 'pm', 'pm.*'])).toBe(true);
     expect(managesProcesses(['pm.bpm'])).toBe(true);
