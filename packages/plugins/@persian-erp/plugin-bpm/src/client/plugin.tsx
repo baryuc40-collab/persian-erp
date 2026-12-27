@@ -13,6 +13,7 @@ import { ConnectMenuPage } from './ConnectMenuPage';
 import { InstancesPage } from './InstancePage';
 import { MonitorPage } from './MonitorPage';
 import { ProcessDesignerPage } from './ProcessDesignerPage';
+import { ProcessPage } from './ProcessPage';
 import { WorkingCalendarPage } from './WorkingCalendarPage';
 
 const START_INSTRUCTION = 'bpm-start';
@@ -39,6 +40,12 @@ export class PluginBpmClient extends Plugin {
       Component: () => <MonitorPage api={this.app.apiClient} />,
       aclSnippet: 'pm.bpm',
     });
+    // The diagram of one process with the numbers of each step (STORY-097).
+    this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.process`, {
+      title: `{{t("Process diagram", { ns: "${pkg.name}" })}}`,
+      Component: () => <ProcessPage api={this.app.apiClient} />,
+      aclSnippet: 'pm.bpm',
+    });
     // The process instances and the page of one instance (STORY-098), behind the snippet «manage instances».
     this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.instances`, {
       title: `{{t("Process instances", { ns: "${pkg.name}" })}}`,
@@ -58,7 +65,7 @@ export class PluginBpmClient extends Plugin {
       aclSnippet: 'pm.bpm',
     });
 
-    // The process designer (STORY-103), the fifth tab; deploying needs the snippet pm.bpm.deploy as well.
+    // The process designer (STORY-103), a tab of its own; deploying needs the snippet pm.bpm.deploy as well.
     this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.designer`, {
       title: `{{t("Process design", { ns: "${pkg.name}" })}}`,
       Component: () => <ProcessDesignerPage api={this.app.apiClient} />,

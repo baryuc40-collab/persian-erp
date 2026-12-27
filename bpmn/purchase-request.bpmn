@@ -113,14 +113,14 @@
     <bpmndi:BPMNShape id="gwFinanceDecision_di" bpmnElement="gwFinanceDecision" isMarkerVisible="true"><dc:Bounds x="780" y="173" width="50" height="50" /></bpmndi:BPMNShape>
     <bpmndi:BPMNShape id="order_di" bpmnElement="order"><dc:Bounds x="900" y="80" width="100" height="80" /></bpmndi:BPMNShape>
     <bpmndi:BPMNShape id="receive_di" bpmnElement="receive"><dc:Bounds x="1060" y="80" width="100" height="80" /></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="gwReceive_di" bpmnElement="gwReceive" isMarkerVisible="true"><dc:Bounds x="1220" y="95" width="50" height="50" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gwReceive_di" bpmnElement="gwReceive" isMarkerVisible="true"><dc:Bounds x="1220" y="95" width="50" height="50" /><bpmndi:BPMNLabel><dc:Bounds x="1212" y="74" width="66" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
     <bpmndi:BPMNShape id="followup_di" bpmnElement="followup"><dc:Bounds x="1195" y="210" width="100" height="80" /></bpmndi:BPMNShape>
     <bpmndi:BPMNShape id="markReceived_di" bpmnElement="markReceived"><dc:Bounds x="1330" y="80" width="100" height="80" /></bpmndi:BPMNShape>
     <bpmndi:BPMNShape id="done_di" bpmnElement="done"><dc:Bounds x="1492" y="102" width="36" height="36" /></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="remindBoundary1_di" bpmnElement="remindBoundary1"><dc:Bounds x="272" y="140" width="36" height="36" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="remindBoundary1_di" bpmnElement="remindBoundary1"><dc:Bounds x="272" y="140" width="36" height="36" /><bpmndi:BPMNLabel><dc:Bounds x="311" y="128" width="76" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
     <bpmndi:BPMNShape id="remind1_di" bpmnElement="remind1"><dc:Bounds x="240" y="20" width="100" height="80" /></bpmndi:BPMNShape>
     <bpmndi:BPMNShape id="reminded1_di" bpmnElement="reminded1"><dc:Bounds x="382" y="42" width="36" height="36" /></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="remindBoundary2_di" bpmnElement="remindBoundary2"><dc:Bounds x="652" y="140" width="36" height="36" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="remindBoundary2_di" bpmnElement="remindBoundary2"><dc:Bounds x="652" y="140" width="36" height="36" /><bpmndi:BPMNLabel><dc:Bounds x="691" y="128" width="76" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
     <bpmndi:BPMNShape id="remind2_di" bpmnElement="remind2"><dc:Bounds x="620" y="20" width="100" height="80" /></bpmndi:BPMNShape>
     <bpmndi:BPMNShape id="reminded2_di" bpmnElement="reminded2"><dc:Bounds x="762" y="42" width="36" height="36" /></bpmndi:BPMNShape>
     <bpmndi:BPMNShape id="reject_di" bpmnElement="reject"><dc:Bounds x="700" y="290" width="100" height="80" /></bpmndi:BPMNShape>
