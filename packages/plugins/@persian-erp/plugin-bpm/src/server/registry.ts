@@ -56,6 +56,9 @@ export interface RegistryOptions {
 
 const DEFAULTS: RegistryOptions = { interval: 5000, lookbackMs: 60 * 60 * 1000, overlapMs: 10 * 1000, concurrency: 4 };
 const DAY_MS = 24 * 60 * 60 * 1000;
+// The lease of the look for changed instances, and the shortest one of the timed work.
+const SYNC_LEASE = 'registry.sync';
+export const MIN_LEASE_MS = 30 * 1000;
 // Entries of each cache of workflow keys by ID.
 const CACHE_SIZE = 10000;
 // Another app instance of a cluster changes bpmProcesses without this one seeing it, so the list is read again after this.
@@ -651,16 +654,36 @@ export class BpmRegistry {
   }
 
   stop() {
+    const wasRunning = this.running;
     this.running = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    // Another app instance takes the look over at its next round, not once the lease runs out.
+    if (wasRunning) this.bpm.leases.release(SYNC_LEASE).catch(() => undefined);
+  }
+
+  /** How long the look for changed instances stays with one app instance of a cluster without a round of it. */
+  get leaseMs() {
+    return Math.max(this.options.interval * 3, MIN_LEASE_MS);
+  }
+
+  /**
+   * One round of the timer: the look for changed instances, by the app instance that holds its lease. The others note
+   * when they last saw it held, so the one that takes it over looks back over the time the lease may have run out.
+   */
+  async round(now = new Date()) {
+    if (!(await this.bpm.leases.hold(SYNC_LEASE, this.leaseMs))) {
+      this.since = new Date(now.getTime() - this.leaseMs);
+      return null;
+    }
+    return this.syncOnce(now);
   }
 
   private tick(ms: number) {
     if (!this.running) return;
     this.timer = setTimeout(async () => {
       try {
-        await this.syncOnce();
+        await this.round();
         this.lastError = null;
       } catch (error) {
         this.warn('the look for changed instances failed', error);

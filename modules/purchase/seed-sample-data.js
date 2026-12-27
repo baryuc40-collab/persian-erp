@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Seeds realistic sample purchase requests (STORY-107) across every end state of the process, through the same
-// HTTP API a person or a browser uses: three demo users sign in and act, the engine runs for real. Never writes to
+// Seeds realistic sample purchase requests (STORY-107 and STORY-108) across every end state of the process, through the same
+// HTTP API a person or a browser uses: four demo users sign in and act, the engine runs for real. Never writes to
 // the database directly, so it needs the «درخواست خرید» module and its BPMN model already deployed (build.js and
 // Settings > BPMN engine).
 //
@@ -19,6 +19,7 @@ const USERS = {
   requester: { email: 'ali.rezaei@purchase.demo', nickname: 'علی رضایی', role: 'purchase_requester' },
   manager: { email: 'sara.mohammadi@purchase.demo', nickname: 'سارا محمدی', role: 'purchase_manager' },
   finance: { email: 'hossein.karimi@purchase.demo', nickname: 'حسین کریمی', role: 'purchase_finance' },
+  storekeeper: { email: 'reza.ahmadi@purchase.demo', nickname: 'رضا احمدی', role: 'purchase_storekeeper' },
 };
 
 async function call(token, role, action, body) {
@@ -87,12 +88,14 @@ async function eventually(check, timeout = 20000) {
       if (found !== status) throw new Error(`request ${id} is "${found}", not "${status}" yet`);
     });
 
-  const myTask = (who, id) =>
+  // The manager has two tasks of one request in turn, «تأیید مدیر» and later «پیگیری مغایرت با تأمین‌کننده», so the
+  // task can be named.
+  const myTask = (who, id, name) =>
     eventually(async () => {
       const { token, role } = as(who);
       const tasks = await call(token, role, 'bpmTasks:list');
-      const task = tasks.find((t) => t.record && String(t.record.id) === String(id));
-      if (!task) throw new Error(`no task yet for request ${id}`);
+      const task = tasks.find((t) => t.record && String(t.record.id) === String(id) && (!name || t.name === name));
+      if (!task) throw new Error(`no task ${name || ''} yet for request ${id}`);
       return task;
     });
 
@@ -111,6 +114,8 @@ async function eventually(check, timeout = 20000) {
     ['خرید میز و صندلی', '15000000', 'برای اتاق جلسات طبقه‌ی سوم'],
     ['خرید سرور پشتیبان', '720000000', 'برای مرکز داده، پشتیبان‌گیری شبانه'],
     ['خرید چاپگر', '4000000', 'برای واحد مالی'],
+    ['خرید مانیتور', '12000000', 'دو مانیتور برای واحد طراحی'],
+    ['خرید کارتریج', '3000000', 'ده کارتریج برای چاپگرهای طبقه‌ی اول'],
   ];
   const ids = [];
   for (const [title, amount, description] of REQUESTS) {
@@ -124,7 +129,7 @@ async function eventually(check, timeout = 20000) {
     });
     ids.push(created.id);
   }
-  const [paper, network, software, car, desk, server, printer] = ids;
+  const [paper, network, software, car, desk, server, printer, monitor, cartridge] = ids;
   console.log(`created ${REQUESTS.length} requests as ${USERS.requester.nickname}`);
 
   // 1) small amount, still waiting on the manager: no action, so the inbox and the monitoring page have something.
@@ -159,6 +164,18 @@ async function eventually(check, timeout = 20000) {
     cancelRequestedAt: new Date().toISOString(),
   });
   await waitForStatus(printer, 'canceled');
+
+  // 8) ordered, then the storekeeper confirms it arrived whole: received.
+  await decide('manager', monitor, { approved: true, managerNote: 'تأیید شد' });
+  await waitForStatus(monitor, 'ordered');
+  await decide('storekeeper', monitor, { received: true, receiveNote: 'رسید انبار ۱۴۰۵-۰۱۲' });
+  await waitForStatus(monitor, 'received');
+
+  // 9) ordered, the storekeeper finds it short: waiting on the manager's follow-up with the supplier, still ordered.
+  await decide('manager', cartridge, { approved: true, managerNote: 'از تأمین‌کننده‌ی همیشگی' });
+  await waitForStatus(cartridge, 'ordered');
+  await decide('storekeeper', cartridge, { received: false, receiveNote: 'هشت کارتریج رسید، دو تا کم است' });
+  await myTask('manager', cartridge, 'پیگیری مغایرت با تأمین‌کننده');
 
   console.log('sample data ready:');
   for (const [index, [title]] of REQUESTS.entries()) console.log(`  ${await statusOf(ids[index])}\t${title}`);

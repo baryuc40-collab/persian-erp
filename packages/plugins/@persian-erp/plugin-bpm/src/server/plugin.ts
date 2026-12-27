@@ -8,6 +8,7 @@ import bpmCalendarsCollection from './bpm-calendars-collection';
 import bpmEventsCollection from './bpm-events-collection';
 import bpmHolidaysCollection from './bpm-holidays-collection';
 import bpmInstancesCollection from './bpm-instances-collection';
+import bpmLeasesCollection from './bpm-leases-collection';
 import bpmModelsCollection from './bpm-models-collection';
 import bpmOutboxCollection from './bpm-outbox-collection';
 import bpmProcessesCollection from './bpm-processes-collection';
@@ -18,6 +19,7 @@ import { BpmDeadlines, CALENDARS_COLLECTION, HOLIDAYS_COLLECTION } from './deadl
 import { BpmEngine, BpmEngineError, EngineKind, ENGINES } from './engine';
 import { BpmEvents, EventFields, EVENTS_COLLECTION, TrackOptions } from './events';
 import { EngineSettings } from './http';
+import { BpmLeases, LEASES_COLLECTION } from './leases';
 import { MESSAGE_INSTRUCTION, SendMessageInstruction } from './message-instruction';
 import { BpmModels, isDeployable, isFormName, isModelName, MAX_MODEL_BYTES, ModelFile, MODELS_COLLECTION } from './models';
 import { BpmModuleProcesses } from './module-processes';
@@ -48,6 +50,8 @@ const API_ACTIONS: Record<string, string[]> = {
   [ALERTS_COLLECTION]: READ_ACTIONS,
   // One rule for each kind of alert, made by the plugin; an administrator changes them.
   [ALERT_RULES_COLLECTION]: [...READ_ACTIONS, 'update'],
+  // Taken and renewed by the app instances of a cluster.
+  [LEASES_COLLECTION]: READ_ACTIONS,
   // The files of each deployment, kept by the plugin (STORY-106).
   [MODELS_COLLECTION]: READ_ACTIONS,
 };
@@ -57,10 +61,14 @@ const READ_ONLY_MESSAGES: Record<string, string> = {
   [INSTANCES_COLLECTION]: 'The process instances are kept by the plugin and are read-only',
   [ALERTS_COLLECTION]: 'The alerts are kept by the monitor and are read-only',
   [ALERT_RULES_COLLECTION]: 'There is one alert rule for each kind; a rule can only be changed',
+  [LEASES_COLLECTION]: 'The leases of the timed work are kept by the plugin and are read-only',
   [MODELS_COLLECTION]: 'The deployed models are kept by the plugin and are read-only',
 };
 // «Try again» of an incident gives the service task this many tries at most.
 const MAX_RETRIES = 10;
+// The lease of the nightly work in a cluster: longer than the night's run, shorter than a day.
+const NIGHTLY_LEASE = 'nightly';
+const NIGHTLY_LEASE_MS = 12 * 60 * 60 * 1000;
 
 export interface BpmConnection extends EngineSettings {
   engine: EngineKind;
@@ -83,6 +91,9 @@ export class PluginBpmServer extends Plugin {
   private current: { key: string; build: PluginBpmServer['createEngine']; engine: BpmEngine } | null = null;
 
   /** Runs the service tasks of the engine (STORY-081); off with BPM_WORKER=off. */
+  /** Which app instance of a cluster runs the timed work: the look for changes, the monitoring, the nightly cleanup. */
+  leases = new BpmLeases(this);
+
   worker = new ServiceTaskWorker(this, { interval: Number(process.env.BPM_WORKER_INTERVAL) || undefined });
 
   /** The connection log bpmEvents (STORY-093). */
@@ -122,6 +133,7 @@ export class PluginBpmServer extends Plugin {
     this.db.collection(bpmInstancesCollection);
     this.db.collection(bpmAlertRulesCollection);
     this.db.collection(bpmAlertsCollection);
+    this.db.collection(bpmLeasesCollection);
     this.db.collection(bpmModelsCollection);
     this.app.acl.registerSnippet({
       name: BPM_SNIPPET,
@@ -337,6 +349,16 @@ export class PluginBpmServer extends Plugin {
       if (error instanceof BpmEngineError) ctx.throw(400, this.tr(ctx, error.message, error.values));
       throw error;
     }
+  }
+
+  /**
+   * The nightly work, by one app instance of a cluster: the first one whose timer fires takes the lease for half a day
+   * and keeps it, so the others skip this night. Returns whether this instance ran it.
+   */
+  async nightly(now = new Date()) {
+    if (!(await this.leases.hold(NIGHTLY_LEASE, NIGHTLY_LEASE_MS))) return false;
+    await this.cleanup(now);
+    return true;
   }
 
   /** Every night: the old rows of the connection log and the outbox, and the check of the open instances. */
