@@ -2,7 +2,7 @@
 id: STORY-104
 epic: EPIC-021
 title: پنل ویژگی‌های فارسی و آگاه از NocoBase
-status: todo
+status: in-progress
 model: sonnet
 ---
 
@@ -36,6 +36,25 @@ model: sonnet
 ## آزمون
 - آزمون خودکار: آزمون کلاینت برای هر فهرست و خروجی XML؛ باز کردن خروجی با `zeebe-bpmn-moddle` و مقایسه؛ استقرار خروجی روی Camunda در e2e.
 - بررسی دستی/تصویری: تصویر مرجع پنل در RTL.
+
+## پیاده‌سازی
+- مدل: [`client/designer/zeebe.ts`](../../../packages/plugins/@persian-erp/plugin-bpm/src/client/designer/zeebe.ts) انتخاب‌های پنل را روی شیءهای `bpmn-moddle` با `zeebe-bpmn-moddle` می‌نویسد و می‌خواند:
+  - نقش: `zeebe:assignmentDefinition candidateGroups="<نام نقش>"` (گروهی و برداشتن).
+  - کاربر: `assignee="<شناسه‌ی کاربر>"`؛ درخواست‌دهنده: `assignee="=requesterId"`؛ مسئول مرحله‌ی قبل: `assignee="=assignee_<شناسه‌ی مرحله>"` (مستقیم).
+  - فرم: `zeebe:formDefinition externalReference="nocobase:<مجموعه>/<uid قالب فرم>"`.
+  - مهلت، کار پس از مهلت و دکمه‌های تصمیم: `zeebe:property` با نام‌های `persian-erp:deadline`، `persian-erp:afterDeadline` و `persian-erp:decisions` (JSON). Camunda آن‌ها را نگه می‌دارد و کاری با آن‌ها ندارد.
+  - کار سرویس: `zeebe:taskDefinition type="<موضوع گردش‌کار>" retries="3"`.
+  - مسیر دروازه: `=approved = true` از تصمیم‌های کارهای انسانیِ پیش از دروازه.
+  - `deadlinesOf` مهلت‌ها را برای `bpmProcesses.deadlines` (STORY-102) و `checkReferences` هشدارهای «بررسی مدل» را می‌دهد، از جمله «نقش این مرحله دیگر نیست».
+- فهرست‌ها: [`client/designer/sources.ts`](../../../packages/plugins/@persian-erp/plugin-bpm/src/client/designer/sources.ts) از `roles:list`، `users:list`، `flowModelTemplates:list` (فرم‌های ویرایش و ساخت مجموعه که قالب شده‌اند) و `workflows:list` با رویداد `bpm-service-task`.
+- پنل: [`client/designer/PropertiesPanel.tsx`](../../../packages/plugins/@persian-erp/plugin-bpm/src/client/designer/PropertiesPanel.tsx)، یک جزء antd که ویرایشگر STORY-103 کنار بوم برای شکل انتخاب‌شده نشان می‌دهد.
+- سرور: شروع فرایند متغیر `requesterId` را می‌گذارد و انجام کار در کارتابل `assignee_<مرحله>` را ([`common/process-variables.ts`](../../../packages/plugins/@persian-erp/plugin-bpm/src/common/process-variables.ts)).
+
+## پرسش‌های باز
+- **اتصال به ویرایشگر.** پنل پس از ادغام STORY-103 در ویرایشگر BPMN جا می‌گیرد: روی `selection.changed` شیء کسب‌وکار شکل را می‌گیرد و پس از هر تغییر نمودار به‌روز می‌شود. اگر STORY-103 `bpmn-js-properties-panel` را بیاورد، همین تابع‌ها پشت گروه‌های `PropertiesProvider` هم می‌نشینند.
+- **«کار پس از مهلت».** فعلاً دو گزینه دارد: «فرستادن هشدار دیرکرد» (قاعده‌ی `overdue` در STORY-099، پیش‌فرض) و «فقط نشان دادن دیرکرد». خواندن `persian-erp:afterDeadline` در پایش و گزینه‌ی «تشدید به نقش دیگر» کار بعدی است.
+- **واگذاری گروهی به کاربر.** کاربر، درخواست‌دهنده و مسئول مرحله‌ی قبل فقط مستقیم واگذار می‌شوند، چون کارتابل امروز `candidateUsers` را نمی‌خواند.
+- **فرم‌ها.** فهرست فرم‌ها قالب‌های فرم مجموعه (`flowModelTemplates`، پلاگین ui-templates) است. باز کردن همان فرم در کارتابل کار STORY-101 است.
 
 ## تعریف انجام‌شده
 - [ ] کد و آزمون در یک PR

@@ -1,5 +1,6 @@
 import { Instruction, JOB_STATUS } from '@nocobase/plugin-workflow';
 import type { FlowNodeModel, Processor } from '@nocobase/plugin-workflow';
+import { REQUESTER_VARIABLE } from '../common/process-variables';
 import { Variables } from './engine';
 import { sendFromNode } from './outbox';
 import type PluginBpmServer from './plugin';
@@ -62,8 +63,14 @@ export class StartProcessInstruction extends Instruction {
         result: { error: await this.bpm.translate('Choose a process and a business key') },
       };
     }
-    const item = { kind: 'start' as const, processKey, businessKey, variables: variablesOf(config.variables) };
-    return sendFromNode(this.bpm, item, node, prevJob, processor, userOf(processor));
+    const user = userOf(processor);
+    // The requester, for a step given to them in the properties panel (STORY-104); a variable of the node wins.
+    const variables: Variables = {
+      ...(user === null || user === undefined ? {} : { [REQUESTER_VARIABLE]: String(user) }),
+      ...variablesOf(config.variables),
+    };
+    const item = { kind: 'start' as const, processKey, businessKey, variables };
+    return sendFromNode(this.bpm, item, node, prevJob, processor, user);
   }
 
   // The outbox has set the job's status and result when it sent the start or gave up on it.

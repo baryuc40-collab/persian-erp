@@ -3,6 +3,7 @@
 // assigned to them (decision 0007, section 5).
 
 import type { Context, Next } from '@nocobase/actions';
+import { assigneeVariable } from '../common/process-variables';
 import type { FormField, UserTask, Variables } from './engine';
 import type { PluginBpmServer } from './plugin';
 import { splitBusinessKey } from './worker';
@@ -186,6 +187,9 @@ export class TaskInbox {
     const task = await this.task(ctx);
     const form = await this.form(ctx, task);
     const variables = this.formValues(ctx, form, ctx.action.params.values || {});
+    // Who did the step, for a later step given to the same person in the properties panel (STORY-104).
+    const { userId } = this.user(ctx);
+    if (userId !== null) variables[assigneeVariable(task.taskKey)] = userId;
     // The names of the fields go in the log, never their values.
     await this.plugin.withEngine(ctx, 'task.complete', (engine) => engine.completeUserTask(task.id, variables), {
       ...this.fields(task),

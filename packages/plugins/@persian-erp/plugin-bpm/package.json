@@ -11,6 +11,10 @@
   ],
   "main": "dist/server/index.js",
   "dependencies": {},
+  "devDependencies": {
+    "bpmn-moddle": "10.4.0",
+    "zeebe-bpmn-moddle": "2.1.0"
+  },
   "peerDependencies": {
     "@nocobase/client": "2.x",
     "@nocobase/client-v2": "2.x",
