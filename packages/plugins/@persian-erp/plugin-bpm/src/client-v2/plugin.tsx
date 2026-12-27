@@ -1,6 +1,7 @@
 import { Plugin } from '@nocobase/client-v2';
 import React from 'react';
 import { BPM_SETTINGS_KEY, BpmSettings } from '../client/BpmSettings';
+import { InstancesPage } from '../client/InstancePage';
 import { MonitorPage } from '../client/MonitorPage';
 import { ProcessPage } from '../client/ProcessPage';
 import { WorkingCalendarPage } from '../client/WorkingCalendarPage';
@@ -38,6 +39,14 @@ export class PluginBpmClientV2 extends Plugin {
       key: 'process',
       title: this.t('Process diagram'),
       Component: () => <ProcessPage api={this.app.apiClient} />,
+    });
+    // The process instances and the page of one instance (STORY-098), behind the snippet «manage instances».
+    this.pluginSettingsManager.addPageTabItem({
+      menuKey: BPM_SETTINGS_KEY,
+      key: 'instances',
+      title: this.t('Process instances'),
+      Component: () => <InstancesPage api={this.app.apiClient} />,
+      aclSnippet: 'pm.bpm.instances',
     });
     // The working calendar and holidays of task deadlines (STORY-102), as a third tab.
     this.pluginSettingsManager.addPageTabItem({

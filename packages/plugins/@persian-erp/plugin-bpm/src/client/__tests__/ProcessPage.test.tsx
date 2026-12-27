@@ -9,7 +9,7 @@ import { chain } from '../WorkflowCanvas';
 // stand-in here that shows the badges it is given and lets a step be clicked. Without translations loaded the test
 // sees the English keys.
 
-vi.mock('../BpmnDiagram', () => ({
+vi.mock('../BpmnViewer', () => ({
   default: ({ steps, onSelect, selected }) => (
     <div data-testid="bpmn">
       {Object.entries(steps).map(([id, count]: [string, any]) => (

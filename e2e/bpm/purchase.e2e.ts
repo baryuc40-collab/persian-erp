@@ -356,6 +356,86 @@ test('a short delivery goes to the purchase manager to follow up, then back to t
   await eventually(async () => expect(await statusOf(api, title)).toBe('received'));
 });
 
+test('a process manager opens the page of a request, gives its task to someone else and cancels it (STORY-098)', async ({
+  browser,
+  playwright,
+  baseURL,
+}) => {
+  test.setTimeout(300 * 1000);
+  const api = await apiAs(playwright, baseURL as string);
+  const title = `میز ${run}`;
+  // The instances of a process are kept once it is in the process list (STORY-095).
+  if (!(await api.call(`bpmProcesses:list?${query({ builder: 'camunda', key: 'purchase_request' })}`)).length) {
+    await api.call('bpmProcesses:create', { builder: 'camunda', key: 'purchase_request', title: 'درخواست خرید' });
+  }
+  // A process manager: the settings of the engine and the snippet «manage instances».
+  const role = `process_manager_${run}`;
+  const pm = { email: `pm-${run}@purchase.e2e`, nickname: 'مدیر فرایند', roles: [role] };
+  await api.call('roles:create', { name: role, title: 'مدیر فرایند', snippets: ['pm.bpm', 'pm.bpm.instances'] });
+  await api.call('users:create', { ...pm, password: PASSWORD });
+
+  const requester = await browser.newPage();
+  await signIn(requester, REQUESTER.email);
+  await openMenu(requester, 'درخواست‌های خرید');
+  await writeRequest(requester, title, '9000000');
+  const record = (await api.call(`${COLLECTION}:list?${query({ title })}`))[0];
+  const businessKey = `${COLLECTION}:${record.id}`;
+  const instance = await expect
+    .poll(async () => (await api.call(`bpmInstances:list?${query({ businessKey })}`))[0]?.currentStepId, {
+      timeout: 60 * 1000,
+    })
+    .toBe('approve')
+    .then(async () => (await api.call(`bpmInstances:list?${query({ businessKey })}`))[0]);
+
+  const page = await browser.newPage();
+  await signIn(page, pm.email);
+  await page.goto(`/admin/settings/bpm/instances?id=${instance.id}`);
+  const view = page.getByTestId('bpm-instance-page');
+  await expect(view.getByTestId('bpm-instance-status')).toHaveText('در جریان');
+  // Done green, current blue, the rest grey.
+  const diagram = view.getByTestId('bpm-instance-diagram');
+  await expect(diagram.locator('[data-element="start"]')).toHaveAttribute('data-state', 'done');
+  await expect(diagram.locator('[data-element="approve"]')).toHaveAttribute('data-state', 'current');
+  await expect(diagram.locator('[data-element="order"]')).toHaveAttribute('data-state', 'none');
+  const history = view.getByTestId('bpm-instance-history');
+  await expect(history).toContainText('کارمند خرید آن را شروع کرد');
+  await expect(history).toContainText('منتظر «تأیید مدیر»');
+  await expect(view.getByTestId('bpm-instance-log')).toContainText('شروع نمونه');
+
+  // Give the manager's task to the finance manager.
+  await view.locator('[data-action="assign"]').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.locator('.ant-form-item', { hasText: 'واگذاری به' }).locator('.ant-select').click();
+  await page.keyboard.type('مدیر مالی');
+  await page.locator('.ant-select-item-option', { hasText: 'مدیر مالی' }).click();
+  await dialog.locator('textarea').fill('مدیر خرید در مرخصی است');
+  await dialog.getByRole('button', { name: 'تأیید' }).click();
+  await expect(history).toContainText('مدیر فرایند «تأیید مدیر» را به مدیر مالی واگذار کرد');
+  await expect(history).toContainText('دلیل: مدیر خرید در مرخصی است');
+
+  // Cancel it with a reason: in the engine, in the history and in the connection log.
+  await view.locator('[data-action="cancel"]').click();
+  await dialog.locator('textarea').fill('درخواست تکراری است');
+  await dialog.getByRole('button', { name: 'تأیید' }).click();
+  await expect(view.getByTestId('bpm-instance-status')).toHaveText('لغوشده');
+  await expect(history).toContainText('مدیر فرایند آن را لغو کرد');
+  await expect(view.getByTestId('bpm-instance-log')).toContainText('لغوشده');
+  const [canceled] = await api.call(
+    `bpmEvents:list?${query({ instanceId: instance.instanceId, event: 'instance.cancel' })}`,
+  );
+  expect(canceled).toMatchObject({ status: 'ok', detail: { reason: 'درخواست تکراری است' } });
+  expect(canceled.correlationId).toBeTruthy();
+  await eventually(async () =>
+    expect((await api.call(`bpmInstances:get?filterByTk=${instance.id}`)).status).toBe('canceled'),
+  );
+
+  for (const user of await api.call(`users:list?${query({ email: pm.email })}`)) {
+    await api.call(`users:destroy?filterByTk=${user.id}`);
+  }
+  await api.call(`roles:destroy?filterByTk=${role}`);
+  await api.request.dispose();
+});
+
 // The page of one process (STORY-097): the badges on the diagram are the engine's own numbers, and a click on a step
 // lists its open instances. Camunda 8 only: the model of Operaton has no diagram (no BPMN DI).
 test('the process page shows the instances at each step of the purchase request (STORY-097)', async ({
@@ -369,7 +449,7 @@ test('the process page shows the instances at each step of the purchase request 
   test.skip(engine !== 'camunda8', 'The diagram of the purchase request is drawn for Camunda 8');
   let [bpmProcess] = await api.call(`bpmProcesses:list?${query({ builder: 'camunda', key: 'purchase_request' })}`);
   bpmProcess ||= await api.call('bpmProcesses:create', { builder: 'camunda', key: 'purchase_request' });
-  for (const title of [`میز ${run}`, `کمد ${run}`]) {
+  for (const title of [`قفسه ${run}`, `کمد ${run}`]) {
     await api.call(`${COLLECTION}:create`, { title, amount: 5000000, description: 'آزمون صفحه‌ی فرایند' });
   }
 

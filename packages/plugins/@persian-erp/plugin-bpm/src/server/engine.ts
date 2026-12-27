@@ -121,7 +121,38 @@ export interface ElementDuration {
   averageMs: number;
 }
 
+/** One run of an element of the model in an instance, for the path on the instance page (STORY-098). */
+export interface ElementRun {
+  /** The element instance of the engine. */
+  id: string;
+  /** The ID of the element in the model, like `approve`. */
+  elementId: string;
+  name: string | null;
+  /** The engine's own kind, such as USER_TASK of Camunda 8 or userTask of Operaton. */
+  type: string | null;
+  state: 'active' | 'completed' | 'terminated';
+  /** ISO dates in UTC. */
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+/** Where an instance has been: its element runs, oldest first, and the sequence flows it took. */
+export interface InstancePath {
+  elements: ElementRun[];
+  /**
+   * The IDs of the sequence flows taken; null when the engine does not keep them (Operaton), and the page infers them
+   * from the elements on both ends.
+   */
+  flows: string[] | null;
+}
+
+/** The work of a process manager on an instance (STORY-098); each adapter lists the ones its engine does. */
+export const INSTANCE_ACTIONS = ['assign', 'suspend', 'resume', 'cancel', 'move'] as const;
+export type InstanceAction = typeof INSTANCE_ACTIONS[number];
+
 export interface BpmEngine {
+  /** The work on instances this engine does; a button for any other is hidden. */
+  readonly instanceActions: readonly InstanceAction[];
   version(): Promise<string>;
   deploy(
     name: string,
@@ -213,6 +244,20 @@ export interface BpmEngine {
    * or it cannot be read. version() tells whether the API answers.
    */
   health(): Promise<string | null>;
+  /** The BPMN model (XML) of the version an instance runs; null when the engine does not know the instance. */
+  getInstanceModel(instanceId: string): Promise<string | null>;
+  /** The elements an instance has run and runs now, and the flows it took (STORY-098). */
+  getInstancePath(instanceId: string): Promise<InstancePath>;
+  /** Gives an open user task to a user (the NocoBase user ID, as the inbox sets it), also when someone has it. */
+  assignUserTask(taskId: string, assignee: string): Promise<void>;
+  /** Pauses a running instance until it is resumed: its tasks stay, but nothing goes on. */
+  suspendInstance(instanceId: string): Promise<void>;
+  resumeInstance(instanceId: string): Promise<void>;
+  /**
+   * Moves a running instance to another element of its model: the element runs whose IDs are in `from` (all that
+   * run now when empty) end, and the element `to` starts.
+   */
+  moveInstance(instanceId: string, move: { from: string[]; to: string; reason: string }): Promise<void>;
 }
 
 /** An engine error with a message the plugin translates; `values` fill its placeholders. */

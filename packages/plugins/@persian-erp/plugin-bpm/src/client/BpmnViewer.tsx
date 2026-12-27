@@ -11,7 +11,7 @@ import { BADGE_COLORS, BadgeTitles, StepCount, badgeTitle } from './StepBadges';
 
 type Viewer = InstanceType<typeof NavigatedViewer>;
 
-export interface BpmnDiagramProps {
+export interface BpmnViewerProps {
   xml: string;
   steps: Record<string, StepCount>;
   selected: string | null;
@@ -45,7 +45,7 @@ function badges(count: StepCount, titles: BadgeTitles) {
   return box;
 }
 
-export const BpmnDiagram = ({ xml, steps, selected, onSelect, titles, onError }: BpmnDiagramProps) => {
+export const BpmnViewer = ({ xml, steps, selected, onSelect, titles, onError }: BpmnViewerProps) => {
   const container = useRef<HTMLDivElement>(null);
   const viewer = useRef<Viewer | null>(null);
   const [loaded, setLoaded] = useState(0);
@@ -120,4 +120,4 @@ export const BpmnDiagram = ({ xml, steps, selected, onSelect, titles, onError }:
   );
 };
 
-export default BpmnDiagram;
+export default BpmnViewer;

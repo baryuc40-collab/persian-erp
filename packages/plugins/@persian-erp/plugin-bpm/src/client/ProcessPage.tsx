@@ -14,7 +14,7 @@ import { BADGE_COLORS, BadgeTitles, StepBadges, StepCount } from './StepBadges';
 import { WorkflowCanvas, WorkflowNode } from './WorkflowCanvas';
 
 // Loaded with the page only: bpmn-js is large, and the canvas needs a real browser.
-const BpmnDiagram = React.lazy(() => import('./BpmnDiagram'));
+const BpmnViewer = React.lazy(() => import('./BpmnViewer'));
 
 export interface ProcessPageApi {
   request(config: Record<string, unknown>): Promise<{ data: any }>;
@@ -236,7 +236,7 @@ export const ProcessPage = ({ api }: { api: ProcessPageApi }) => {
     if (diagram.bpmn) {
       return (
         <Suspense fallback={<Spin />}>
-          <BpmnDiagram
+          <BpmnViewer
             xml={diagram.bpmn.xml}
             steps={diagram.steps}
             selected={step}

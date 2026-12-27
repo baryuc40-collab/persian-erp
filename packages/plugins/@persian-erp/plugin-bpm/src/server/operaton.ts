@@ -5,7 +5,10 @@ import {
   DURATION_ROWS,
   ElementCount,
   ElementLate,
+  ElementRun,
   EngineIncident,
+  INSTANCE_ACTIONS,
+  InstancePath,
   FormField,
   InstanceState,
   ProcessDefinition,
@@ -74,6 +77,19 @@ function waitingActivities(tree: Row): { id: string; name: string | null }[] {
   return inner.length ? inner : own;
 }
 
+/** The cancel instructions for the innermost activity and transition instances of a tree, which a move ends. */
+function cancelInstructions(tree: Row): Row[] {
+  const children: Row[] = tree?.childActivityInstances || [];
+  const transitions: Row[] = tree?.childTransitionInstances || [];
+  const inner = [
+    ...children.flatMap(cancelInstructions),
+    ...transitions.map((t) => ({ type: 'cancel', transitionInstanceId: t.id })),
+  ];
+  return inner.length || CONTAINERS.includes(tree?.activityType)
+    ? inner
+    : [{ type: 'cancel', activityInstanceId: tree.id }];
+}
+
 const definition = (row: Row): ProcessDefinition => ({
   id: row.id,
   key: row.key,
@@ -105,6 +121,34 @@ const FORM_TYPES = ['string', 'long', 'boolean', 'date', 'enum'];
 export function elementName(xml: string, id: string): string | null {
   const element = new RegExp(`<(?:[\\w-]+:)?\\w+\\b([^>]*\\bid="${escapeRegExp(id)}"[^>]*)>`).exec(xml);
   return (element && attributes(element[1]).name) || null;
+}
+
+// The elements of a model an instance can wait at, and so be moved to (STORY-098).
+const STEP_ELEMENTS = [
+  'task',
+  'userTask',
+  'serviceTask',
+  'sendTask',
+  'receiveTask',
+  'scriptTask',
+  'businessRuleTask',
+  'manualTask',
+  'callActivity',
+  'subProcess',
+  'intermediateCatchEvent',
+  'intermediateThrowEvent',
+  'endEvent',
+];
+
+/** The steps of a BPMN model, in the order of the file: the elements an instance can be moved to. */
+export function modelSteps(xml: string): { id: string; name: string | null; type: string }[] {
+  const steps: { id: string; name: string | null; type: string }[] = [];
+  for (const [, type, attrs] of xml.matchAll(/<(?:[\w-]+:)?(\w+)\b([^>]*)>/g)) {
+    if (!STEP_ELEMENTS.includes(type)) continue;
+    const values = attributes(attrs);
+    if (values.id) steps.push({ id: values.id, name: values.name || null, type });
+  }
+  return steps;
 }
 
 /**
@@ -139,6 +183,7 @@ export function parseFormFields(xml: string, taskKey: string): FormField[] {
 
 /** The engine of decision 0007: Operaton (a Camunda 7 fork) through its REST API at <url>/engine-rest. */
 export class OperatonEngine implements BpmEngine {
+  readonly instanceActions = INSTANCE_ACTIONS;
   private base: string;
   // Process definitions and their models never change once deployed, so they are kept by ID.
   private definitions = new Map<string, Promise<Row>>();
@@ -565,13 +610,81 @@ export class OperatonEngine implements BpmEngine {
     await this.call('PUT', `${path}/${encodeURIComponent(incident.jobId)}/retries`, { retries });
   }
 
+  async getInstanceModel(instanceId: string) {
+    let row: Row;
+    try {
+      row = await this.call<Row>('GET', `/history/process-instance/${encodeURIComponent(instanceId)}`);
+    } catch (error) {
+      if (error instanceof BpmEngineError && error.status === 404) return null;
+      throw error;
+    }
+    return this.model(row.processDefinitionId);
+  }
+
+  // Operaton's history keeps the activities, not the sequence flows between them.
+  async getInstancePath(instanceId: string): Promise<InstancePath> {
+    const rows = await this.all(
+      'GET',
+      `/history/activity-instance?processInstanceId=${encodeURIComponent(instanceId)}&sortBy=startTime&sortOrder=asc`,
+    );
+    return {
+      elements: rows
+        .filter((row) => !CONTAINERS.includes(row.activityType))
+        .map(
+          (row): ElementRun => ({
+            id: row.id,
+            elementId: row.activityId,
+            name: row.activityName ?? null,
+            type: row.activityType ?? null,
+            state: !row.endTime ? 'active' : row.canceled ? 'terminated' : 'completed',
+            startedAt: fromOperatonDate(row.startTime),
+            endedAt: fromOperatonDate(row.endTime),
+          }),
+        )
+        // Steps of one moment share a start time (in milliseconds), and Operaton orders those by chance: the one that
+        // ended came first.
+        .sort(
+          (a, b) => String(a.startedAt).localeCompare(String(b.startedAt)) || Number(!a.endedAt) - Number(!b.endedAt),
+        ),
+      flows: null,
+    };
+  }
+
+  async assignUserTask(taskId: string, assignee: string) {
+    await this.call('POST', `/task/${encodeURIComponent(taskId)}/assignee`, { userId: assignee });
+  }
+
+  async suspendInstance(instanceId: string) {
+    await this.call('PUT', `/process-instance/${encodeURIComponent(instanceId)}/suspended`, { suspended: true });
+  }
+
+  async resumeInstance(instanceId: string) {
+    await this.call('PUT', `/process-instance/${encodeURIComponent(instanceId)}/suspended`, { suspended: false });
+  }
+
+  async moveInstance(instanceId: string, move: { from: string[]; to: string; reason: string }) {
+    const id = encodeURIComponent(instanceId);
+    const cancels = move.from.length
+      ? move.from.map((activityInstanceId) => ({ type: 'cancel', activityInstanceId }))
+      : cancelInstructions(await this.call<Row>('GET', `/process-instance/${id}/activity-instances`));
+    await this.call('POST', `/process-instance/${id}/modification`, {
+      skipCustomListeners: false,
+      skipIoMappings: false,
+      instructions: [{ type: 'startBeforeActivity', activityId: move.to }, ...cancels],
+      annotation: move.reason,
+    });
+  }
+
   // Operaton has no health check of its own; version() tells whether it answers.
   async health(): Promise<string | null> {
     return null;
   }
 
   async extendServiceTaskLock(workerId: string, taskId: string, lockMs: number) {
-    await this.call('POST', `/external-task/${encodeURIComponent(taskId)}/extendLock`, { workerId, newDuration: lockMs });
+    await this.call('POST', `/external-task/${encodeURIComponent(taskId)}/extendLock`, {
+      workerId,
+      newDuration: lockMs,
+    });
   }
 
   async completeServiceTask(workerId: string, taskId: string, variables?: Variables) {
