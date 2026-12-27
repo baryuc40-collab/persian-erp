@@ -376,27 +376,34 @@ test('the process page shows the instances at each step of the purchase request 
   // The numbers of the page are those of the engine's statistics, which Operate shows too.
   const engineUrl = process.env.BPM_E2E_ENGINE_URL || 'http://localhost:18088';
   const auth = `Basic ${Buffer.from(`nocobase:${process.env.BPM_ENGINE_PASSWORD || 'secret'}`).toString('base64')}`;
-  let approve = 0;
-  await eventually(async () => {
-    const diagram = await api.call(`bpm:processDiagram?processId=${bpmProcess.id}`);
-    const current = diagram.versions.find((v: { current: boolean }) => v.current);
+  const diagramOf = () => api.call(`bpm:processDiagram?processId=${bpmProcess.id}`);
+  const current = (await diagramOf()).versions.find((v: { current: boolean }) => v.current);
+  const statistics = async (): Promise<{ elementId: string; active: number; incidents: number }[]> => {
     const res = await api.request.post(`${engineUrl}/v2/process-definitions/${current.id}/statistics/element-instances`, {
       headers: { Authorization: auth },
       data: {},
     });
     expect(res.ok()).toBeTruthy();
-    const items: { elementId: string; active: number; incidents: number }[] = (await res.json()).items;
-    const own = items.find((item) => item.elementId === 'approve');
-    expect(own?.active).toBeGreaterThanOrEqual(2);
+    return (await res.json()).items;
+  };
+  const approveOf = async () => (await statistics()).find((item) => item.elementId === 'approve')?.active ?? 0;
+  await eventually(async () => {
+    const [diagram, items] = await Promise.all([diagramOf(), statistics()]);
+    expect(items.find((item) => item.elementId === 'approve')?.active).toBeGreaterThanOrEqual(2);
     for (const item of items.filter((i) => i.active || i.incidents)) {
       expect(diagram.steps[item.elementId]).toMatchObject({ active: item.active, incidents: item.incidents });
     }
-    approve = own.active;
   });
 
+  // The page reads the engine as it opens, so its badge is the engine's number of that moment. Instances of other
+  // runs may still come or go meanwhile, so the two are read again until they agree.
   await openAs(page, 'fa-IR', `/admin/settings/bpm/process?process=${bpmProcess.id}`);
   const badge = page.locator('.djs-overlays[data-container-id="approve"] .bpm-badge-active');
-  await expect(badge).toHaveText(String(approve));
+  await eventually(async () => {
+    const expected = await approveOf();
+    await page.reload();
+    await expect(badge).toHaveText(String(expected), { timeout: 10000 });
+  });
   await expect(page.locator('.bjs-powered-by')).toBeVisible();
   await page.locator('[data-element-id="approve"]').first().click();
   await expect(page.getByText('نمونه‌های باز در «تأیید مدیر»')).toBeVisible();
