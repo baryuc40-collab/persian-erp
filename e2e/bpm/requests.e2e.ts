@@ -148,7 +148,9 @@ async function openMenu(page: Page, menu: string, item: string) {
 
 async function start(page: Page, menu: string, card: string, fields: Record<string, string>) {
   await openMenu(page, menu, 'درخواست تازه');
-  const startCard = page.locator('.ant-card').filter({ has: page.locator('.ant-card-head-title', { hasText: card }) });
+  const startCard = page
+    .locator('.bpm-start-card')
+    .filter({ has: page.locator('.ant-card-head-title', { hasText: card }) });
   await startCard.getByRole('button', { name: 'شروع' }).click();
   const dialog = page.getByRole('dialog');
   for (const [label, value] of Object.entries(fields)) {
@@ -166,7 +168,9 @@ async function start(page: Page, menu: string, card: string, fields: Record<stri
 // The engine's searches follow a start by a few seconds, so the current step can take a moment to show.
 async function seeRequest(page: Page, menu: string, title: string, step: string) {
   await openMenu(page, menu, 'درخواست‌های من');
-  const request = page.locator('.ant-card').filter({ has: page.locator('.ant-card-head-title', { hasText: title }) });
+  const request = page
+    .locator('.bpm-request-card')
+    .filter({ has: page.locator('.ant-card-head-title', { hasText: title }) });
   await expect(async () => {
     await page.getByRole('button', { name: 'تازه‌سازی' }).click();
     await expect(request.getByText(step).first()).toBeVisible({ timeout: 2000 });
@@ -193,6 +197,7 @@ test('a requester starts a BPMN process and a NocoBase workflow from their cards
 
   // The cards of one menu show only its own process.
   await openMenu(page, LEAVE_MENU, 'درخواست تازه');
-  await expect(page.getByText('درخواست مرخصی').first()).toBeVisible();
-  await expect(page.locator('.ant-card-head-title', { hasText: 'درخواست خرید' })).toHaveCount(0);
+  // Pages opened before stay in the document, hidden, so only the visible cards count.
+  await expect(page.locator('.bpm-start-card:visible', { hasText: 'درخواست مرخصی' })).toHaveCount(1);
+  await expect(page.locator('.bpm-start-card:visible', { hasText: 'درخواست خرید' })).toHaveCount(0);
 });

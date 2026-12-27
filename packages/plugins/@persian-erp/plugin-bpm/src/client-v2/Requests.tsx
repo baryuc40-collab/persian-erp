@@ -248,6 +248,7 @@ export function StartCatalog({ api, processId }: { api: TaskApi; processId?: num
         {cards.map((card) => (
           <Col key={card.id} xs={24} md={12} xl={8}>
             <Card
+              className="bpm-start-card"
               size="small"
               title={card.title}
               extra={card.category ? <Tag>{card.category}</Tag> : null}
@@ -306,6 +307,7 @@ export function RequestCard({ request }: { request: RequestView }) {
   const late = request.dueAt && new Date(request.dueAt).getTime() < Date.now();
   return (
     <Card
+      className="bpm-request-card"
       size="small"
       title={
         <Space wrap>
