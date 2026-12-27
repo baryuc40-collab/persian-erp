@@ -22,10 +22,11 @@ model: sonnet   # کار CI روشن و مکانیکی
 - **Given** هر کار CI و `release.yml` **When** وابستگی‌ها نصب شوند **Then** با `yarn install --frozen-lockfile` نصب می‌شوند و lock ناهمخوان کار را می‌شکند.
 - **Given** PR که `package.json` یک پلاگین را عوض کند ولی `yarn.lock` را نه **When** CI اجرا شود **Then** با پیامی روشن شکست می‌خورد که می‌گوید lock را به‌روز کنید.
 - **Given** `yarn upgrade:nocobase 2.2.x` ([STORY-061](../EPIC-014-distribution/STORY-061-upgrade-process.md)) **When** اجرا شود **Then** `yarn.lock` را هم به‌روز می‌کند و `docs/dev/upgrade.md` این را می‌گوید.
-- **Given** `docker/Dockerfile` **When** ایمیج ساخته شود **Then** نسخه‌های پلاگین‌های ما از همان lock ساخته شده‌اند.
+- **Given** `release.yml` **When** ایمیج و فایل پلاگین ساخته شوند **Then** نصب پیش از `docker/build.sh` با `--frozen-lockfile` است، پس وابستگی‌هایی که build در پلاگین‌ها می‌بندد از همان lock می‌آیند.
 
 ## یادداشت فنی
-- فایل‌ها: `yarn.lock`، `.github/workflows/ci.yml`، `.github/workflows/release.yml`، `tools/upgrade-nocobase/`، `docs/dev/getting-started.md`، `docs/dev/upgrade.md`.
+- فایل‌ها: `yarn.lock`، `.github/workflows/ci.yml`، `.github/workflows/release.yml`، `tools/upgrade-nocobase/` و آزمونش، `docs/dev/getting-started.md`، `docs/dev/upgrade.md`.
+- مخزن با Yarn 1 نصب می‌شود (`--ignore-engines` و `--network-timeout`)، پس `--frozen-lockfile` همان رفتار بالا را دارد.
 - گام artifact `yarn-lock` در CI دیگر لازم نیست و حذف می‌شود.
 - `--ignore-engines` و `--network-timeout` می‌مانند.
 - اگر lock تازه آزمونی را شکست، همان PR آن را با `resolutions` یا اصلاح کد رفع می‌کند، نه با برداشتن lock.
@@ -36,7 +37,7 @@ model: sonnet   # کار CI روشن و مکانیکی
 
 ## سود و هزینه
 - **سود: زیاد.** شکست‌های تصادفی CI از بین می‌روند و پایه‌ی STORY-110 است.
-- **هزینه: کم.** یک PR کوچک بدون کد اجرایی. حجم `yarn.lock` چند مگابایت است.
+- **هزینه: کم.** یک PR کوچک بدون کد اجرایی. هزینه‌ی ماندگار: هر تغییر وابستگی باید lock را هم به‌روز کند.
 - **مدل پیشنهادی:** Sonnet، تلاش low یا medium.
 
 ## پرسش‌های باز

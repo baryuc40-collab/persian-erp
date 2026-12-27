@@ -13,8 +13,9 @@ model: sonnet   # کار CI با الگوی smoke موجود
 
 ## آنچه از قبل هست
 - آزمون دود ایمیج ([`docker/smoke/image.smoke.ts`](../../../docker/smoke/image.smoke.ts)) نصب تازه را بالا می‌آورد و می‌سنجد.
-- ماژول‌های مرجع (`modules/`) و `tools/module-guide` داده‌ی نمونه می‌سازند.
-- plugin-backups بازگردانی از فایل را با API دارد.
+- آزمون‌های e2e ورود ماژول‌های مرجع (`e2e/modules/`)، seedهای داده (مثل `e2e/jalali/seed.ts` و `e2e/currency/seed.ts`) و `apiAs` در `e2e/helpers.ts` آماده‌اند.
+- آزمون e2e «درخواست خرید» (`e2e/bpm/purchase.e2e.ts`) فرایند باز می‌سازد.
+- plugin-backups بازیابی از فایل بارگذاری‌شده را با API دارد (`backups:restoreFromUpload`).
 - دستورهای بازگردانی دستی در [راهنمای نصب](../../../docs/install/README.md#بازگردانی).
 
 ## معیار پذیرش
@@ -25,7 +26,7 @@ model: sonnet   # کار CI با الگوی smoke موجود
 - **Given** کار ناموفق **When** تمام شود **Then** لاگ Compose و فایل پشتیبان artifact می‌شوند.
 
 ## یادداشت فنی
-- فایل‌ها: `.github/workflows/backup-restore.yml` (یا کار تازه در `ci.yml` با `dorny/paths-filter`)، `docker/smoke/restore.smoke.ts`، و یک اسکریپت آماده‌سازی داده که در [STORY-113](STORY-113-upgrade-test-with-data.md) هم به کار می‌رود.
+- فایل‌ها: `.github/workflows/backup-restore.yml` (یا کار تازه در `ci.yml` با `dorny/paths-filter`)، `docker/smoke/restore.smoke.ts`، و یک اسکریپت آماده‌سازی داده از روی seedها و fixtureهای e2e که در [STORY-113](STORY-113-upgrade-test-with-data.md) هم به کار می‌رود.
 - فضای S3 در CI با سرویس MinIO.
 - با پروفایل `bpm` کار سنگین است (Camunda دست‌کم ۴ گیگابایت). پیش‌فرض: بخش موتور فقط در اجرای هفتگی.
 
