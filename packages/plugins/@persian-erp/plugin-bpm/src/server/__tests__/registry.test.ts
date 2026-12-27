@@ -385,6 +385,8 @@ describe('bpm process registry', () => {
 
   it('shows a user without permission only the instances they started', async () => {
     await mark('camunda', 'purchase_request');
+    // A new process reads its running instances; done before these start, it does not make their rows first.
+    await settle();
     states.set('pi-1', engineState('pi-1'));
     states.set('pi-2', engineState('pi-2', { businessKey: 'purchase_requests:2' }));
     await bpm.registry.noteStarted({

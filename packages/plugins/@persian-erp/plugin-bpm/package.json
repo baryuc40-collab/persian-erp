@@ -12,6 +12,7 @@
   "main": "dist/server/index.js",
   "dependencies": {},
   "devDependencies": {
+    "bpmn-js": "^18.33.1",
     "bpmn-moddle": "10.4.0",
     "zeebe-bpmn-moddle": "2.1.0"
   },

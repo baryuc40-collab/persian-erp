@@ -38,6 +38,7 @@ import { OperatonEngine } from './operaton';
 import { BpmOutbox, OUTBOX_COLLECTION } from './outbox';
 import { BpmMenus } from './menus';
 import { BpmRequests, REQUESTS_RESOURCE } from './requests';
+import { BpmProcessPage } from './process-page';
 import { BpmRegistry, BUILDERS, INSTANCES_COLLECTION, PROCESSES_COLLECTION } from './registry';
 import { SERVICE_TASK_TRIGGER, ServiceTaskTrigger } from './service-task-trigger';
 import { START_INSTRUCTION, StartProcessInstruction } from './start-instruction';
@@ -143,6 +144,9 @@ export class PluginBpmServer extends Plugin {
 
   /** The processes of ERP modules, for plugin-modules to export, import, upgrade and remove (STORY-106). */
   moduleProcesses = new BpmModuleProcesses(this);
+
+  /** The page of one process: its diagram with the numbers of each step, and its open instances (STORY-097). */
+  processPage = new BpmProcessPage(this);
 
   async beforeLoad() {
     this.db.collection(bpmSettingsCollection);
@@ -307,6 +311,8 @@ export class PluginBpmServer extends Plugin {
         failures: (ctx: Context, next: Next) => this.failuresAction(ctx, next),
         retryIncident: (ctx: Context, next: Next) => this.retryIncidentAction(ctx, next),
         metrics: (ctx: Context, next: Next) => this.metricsAction(ctx, next),
+        processDiagram: (ctx: Context, next: Next) => this.processDiagramAction(ctx, next),
+        processInstances: (ctx: Context, next: Next) => this.processInstancesAction(ctx, next),
         connectMenu: async (ctx: Context, next: Next) => {
           ctx.body = await this.menus.connect(ctx, ctx.action.params.values || {});
           await next();
@@ -557,6 +563,45 @@ export class PluginBpmServer extends Plugin {
       values[name] = [...new Set((value as string[]).map((item) => item.trim()))];
     }
     ctx.action.params.values = values;
+  }
+
+  /** An action whose errors of the plugin are answered in the user's language, with their status or 400. */
+  private async answer(ctx: Context, next: Next, run: () => Promise<unknown>) {
+    try {
+      ctx.body = await run();
+    } catch (error) {
+      if (error instanceof BpmEngineError) ctx.throw(error.status || 400, this.tr(ctx, error.message, error.values));
+      throw error;
+    }
+    await next();
+  }
+
+  /**
+   * The page of one process (STORY-097): params processId and version, the current version when it is left out. The
+   * engine's reads are logged when they fail, under the correlation ID the answer carries (STORY-093), and a message of
+   * an engine that does not answer is in the user's language.
+   */
+  async processDiagramAction(ctx: Context, next: Next) {
+    const { processId, version } = ctx.action.params;
+    const correlationId: string = (ctx.state.bpmCorrelationId ||= randomUUID());
+    ctx.set('X-Correlation-Id', correlationId);
+    const userId = ctx.state.currentUser?.id ?? null;
+    return this.answer(ctx, next, () =>
+      traces.run({ correlationId }, () =>
+        this.processPage.diagram(processId, version, {
+          translate: (message, values) => this.tr(ctx, message, values),
+          track: (event, fields, run) => this.events.track(event, { ...fields, userId }, run, { readOnly: true }),
+        }),
+      ),
+    );
+  }
+
+  // The open instances under the diagram: params processId, version, step (the ID of a step), page and pageSize.
+  async processInstancesAction(ctx: Context, next: Next) {
+    const { processId, version, step, page, pageSize } = ctx.action.params;
+    return this.answer(ctx, next, () =>
+      this.processPage.instances(processId, version, step, Number(page) || 1, Number(pageSize) || 20),
+    );
   }
 
   // The monitoring page (STORY-099): the engine, the worker, the outbox, the nightly check and the open alerts.

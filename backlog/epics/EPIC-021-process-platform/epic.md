@@ -88,7 +88,7 @@ owner: mmsh
 | [STORY-094](STORY-094-bpm-outbox.md) | صف ارسال برای شروع و پیام | ۱ | done |
 | [STORY-095](STORY-095-process-registry.md) | فهرست فرایندها با دو سازنده و جدول نمونه‌ها | ۱ | done |
 | [STORY-096](STORY-096-processes-menu.md) | منوی «فرایندها» و صفحه‌ی مدیریت فرایندها | ۱ | todo |
-| [STORY-097](STORY-097-process-page.md) | صفحه‌ی یک فرایند: نمودار با شمار نمونه‌ها | ۱ | todo |
+| [STORY-097](STORY-097-process-page.md) | صفحه‌ی یک فرایند: نمودار با شمار نمونه‌ها | ۱ | done |
 | [STORY-098](STORY-098-instance-page.md) | صفحه‌ی یک نمونه و کارهای مدیر فرایند | ۱ | in-progress |
 | [STORY-099](STORY-099-monitoring-alerts.md) | پایش و هشدارها | ۱ | done |
 | [STORY-100](STORY-100-process-in-menus.md) | وصل کردن فرایند به منوها و «درخواست‌های من» | ۲ | todo |
