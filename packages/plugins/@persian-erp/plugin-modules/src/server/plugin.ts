@@ -60,7 +60,7 @@ export class PluginModulesServer extends Plugin {
   }
 
   async exportAction(ctx: Context, next: Next) {
-    const t = (message: string) => ctx.t(message, { ns: NAMESPACE });
+    const t = (message: string, values: Record<string, unknown> = {}) => ctx.t(message, { ns: NAMESPACE, ...values });
     const key = ctx.action.params.filterByTk;
     const row = await this.db.getRepository(MODULES_RESOURCE).findOne({ filterByTk: key });
     if (!row) {
@@ -74,7 +74,7 @@ export class PluginModulesServer extends Plugin {
       ctx.body = stringifyModule(file);
     } catch (error) {
       if (error instanceof ModuleExportError) {
-        ctx.throw(400, t(error.message), { details: error.details });
+        ctx.throw(400, t(error.message, error.details), { details: error.details });
       }
       throw error;
     }
@@ -114,7 +114,7 @@ export class PluginModulesServer extends Plugin {
 
   /** The modules of this install with what each holds, read the way an export reads them. */
   async overviewAction(ctx: Context, next: Next) {
-    const t = (message: string) => ctx.t(message, { ns: NAMESPACE });
+    const t = (message: string, values: Record<string, unknown> = {}) => ctx.t(message, { ns: NAMESPACE, ...values });
     const rows = await this.db.getRepository(MODULES_RESOURCE).find({ sort: ['key'] });
     const items = [];
     for (const row of rows.map((r) => r.toJSON() as ModuleRow)) {
@@ -126,7 +126,7 @@ export class PluginModulesServer extends Plugin {
         items.push({
           ...summarizeModule({ module: row }),
           groupSchemaUid: row.groupSchemaUid,
-          error: t(error.message),
+          error: t(error.message, error.details),
         });
       }
     }
@@ -144,6 +144,7 @@ export class PluginModulesServer extends Plugin {
       role: t('Role'),
       menu: t('Menu group'),
       workflow: t('Workflow'),
+      process: t('Process'),
       uid: t('Page element'),
     };
     // One line per kind; a page has dozens of element uids, so only the first few are named.
@@ -179,7 +180,7 @@ export class PluginModulesServer extends Plugin {
   async runImport(ctx: Context, file: ModuleFile) {
     const { translate, conflictLines } = this.messages(ctx);
     try {
-      const result = await importModule(this.app, file);
+      const result = await importModule(this.app, file, { userId: ctx.state.currentUser?.id });
       return { ...result, warnings: result.warnings.map(translate) };
     } catch (error) {
       if (error instanceof ModuleImportError) {
@@ -271,11 +272,13 @@ export class PluginModulesServer extends Plugin {
         const { plan, warnings } = await planUpgrade(this.app, row.toJSON() as ModuleRow, file);
         ctx.body = { summary, plan, warnings: warnings.map(translate), problems: [], conflicts: [] };
       } else {
-        const { plan, warnings } = await upgradeModule(this.app, row.toJSON() as ModuleRow, file);
+        const { plan, warnings } = await upgradeModule(this.app, row.toJSON() as ModuleRow, file, {
+          userId: ctx.state.currentUser?.id,
+        });
         ctx.body = { key, plan, warnings: warnings.map(translate) };
       }
     } catch (error) {
-      if (error instanceof ModuleExportError) ctx.throw(400, t(error.message));
+      if (error instanceof ModuleExportError) ctx.throw(400, t(error.message, error.details));
       if (!(error instanceof ModuleImportError)) throw error;
       const problems = error.problems.map(translate);
       const conflicts = conflictLines(error.conflicts);
@@ -297,10 +300,12 @@ export class PluginModulesServer extends Plugin {
     try {
       ctx.body = isTrue(dryRun)
         ? (await planRemoval(this.app, row.toJSON() as ModuleRow)).plan
-        : await removeModule(this.app, row.toJSON() as ModuleRow, confirm ?? ctx.action.params.values?.confirm);
+        : await removeModule(this.app, row.toJSON() as ModuleRow, confirm ?? ctx.action.params.values?.confirm, {
+            userId: ctx.state.currentUser?.id,
+          });
     } catch (error) {
       if (error instanceof ModuleRemoveError) ctx.throw(400, t(error.message, error.values));
-      if (error instanceof ModuleExportError) ctx.throw(400, t(error.message));
+      if (error instanceof ModuleExportError) ctx.throw(400, t(error.message, error.details));
       throw error;
     }
     await next();

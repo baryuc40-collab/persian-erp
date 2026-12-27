@@ -483,6 +483,18 @@ export class Camunda8Engine implements BpmEngine {
   }
 
   // Tested on 8.10.7: the job gets its retries first, else the resolved incident comes straight back.
+  async cancelInstance(instanceId: string, reason: string) {
+    try {
+      // Camunda 8 keeps no reason for a cancellation; the caller logs it.
+      await this.call('POST', `/process-instances/${encodeURIComponent(instanceId)}/cancellation`, {});
+      return { canceled: true };
+    } catch (error) {
+      // Gone, or ended meanwhile: nothing is left to cancel.
+      if (error instanceof BpmEngineError && (error.status === 404 || error.status === 409)) return { canceled: false };
+      throw error;
+    }
+  }
+
   async retryIncident(incident: EngineIncident, retries: number) {
     if (incident.jobId) {
       await this.call('PATCH', `/jobs/${encodeURIComponent(incident.jobId)}`, { changeset: { retries } });
@@ -516,6 +528,11 @@ export class Camunda8Engine implements BpmEngine {
       }
       return null;
     }
+  }
+
+  // The new timeout of a job counts from now (PATCH /v2/jobs/{jobKey}).
+  async extendServiceTaskLock(workerId: string, taskId: string, lockMs: number) {
+    await this.call('PATCH', `/jobs/${encodeURIComponent(taskId)}`, { changeset: { timeout: lockMs } });
   }
 
   async completeServiceTask(workerId: string, taskId: string, variables: Variables = {}) {
