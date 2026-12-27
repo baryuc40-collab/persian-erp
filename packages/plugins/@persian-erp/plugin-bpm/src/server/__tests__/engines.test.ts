@@ -538,6 +538,42 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
     expect(canceled).toMatchObject({ topic: 'cancel-request' });
   }, 120000);
 
+  it('shows the path and model of an instance, and assigns, suspends, resumes, moves and cancels it (STORY-098)', async () => {
+    const { instanceId } = await engine.start('purchase_request', key(20), { recordId: 20, needsFinance: false });
+    const task = await openTask(key(20));
+    expect(await engine.getInstanceModel(instanceId)).toContain('id="approveFinance"');
+    expect(await engine.getInstanceModel(engineCase.unknownInstance)).toBeNull();
+    await later(async () => {
+      const path = await engine.getInstancePath(instanceId);
+      expect(path.elements.map((e) => [e.elementId, e.state])).toEqual([
+        ['start', 'completed'],
+        ['approve', 'active'],
+      ]);
+      expect(path.elements[1]).toMatchObject({ name: 'تأیید مدیر', endedAt: null });
+      // Camunda 8 keeps the flows taken; Operaton does not, and the page infers them.
+      expect(path.flows).toEqual(engineCase.eventual ? ['f1'] : null);
+    });
+
+    await engine.assignUserTask(task.id, '42');
+    await later(async () => expect(await engine.getUserTask(task.id)).toMatchObject({ assignee: '42' }));
+
+    await engine.suspendInstance(instanceId);
+    await later(async () => expect(await engine.getInstance(instanceId)).toMatchObject({ status: 'suspended' }));
+    await engine.resumeInstance(instanceId);
+    await later(async () => expect(await engine.getInstance(instanceId)).toMatchObject({ status: 'active' }));
+
+    await engine.moveInstance(instanceId, { from: [], to: 'approveFinance', reason: 'آزمون' });
+    await later(async () => {
+      const found = await engine.getInstance(instanceId);
+      expect(found.steps.map((step) => step.id)).toEqual(['approveFinance']);
+      const path = await engine.getInstancePath(instanceId);
+      expect(path.elements.find((e) => e.elementId === 'approve').state).toBe('terminated');
+    });
+
+    await engine.cancelInstance(instanceId, 'آزمون');
+    await later(async () => expect(await engine.getInstance(instanceId)).toMatchObject({ status: 'canceled' }));
+  }, 120000);
+
   // Operaton's model has no due date on its approval tasks (documented limitation, decision left open in STORY-107).
   it.runIf(engineCase.name === 'Camunda 8')(
     'schedules a due date on the manager approval task (STORY-107)',
