@@ -3,7 +3,13 @@ import React from 'react';
 // @ts-ignore
 import pkg from '../../package.json';
 import { BpmTaskInboxBlockModel } from '../client-v2/TaskInboxBlockModel';
+import {
+  BpmMyRequestsBlockModel,
+  BpmProcessStatusBlockModel,
+  BpmStartBlockModel,
+} from '../client-v2/RequestBlockModels';
 import { BPM_SETTINGS_KEY, BpmSettings } from './BpmSettings';
+import { ConnectMenuPage } from './ConnectMenuPage';
 import { MonitorPage } from './MonitorPage';
 import { WorkingCalendarPage } from './WorkingCalendarPage';
 
@@ -35,6 +41,12 @@ export class PluginBpmClient extends Plugin {
     this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.calendar`, {
       title: `{{t("Working calendar", { ns: "${pkg.name}" })}}`,
       Component: () => <WorkingCalendarPage api={this.app.apiClient} />,
+      aclSnippet: 'pm.bpm',
+    });
+    // The wizard that puts a process in a menu (STORY-100), the fourth tab.
+    this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.menus`, {
+      title: `{{t("Connect to a menu", { ns: "${pkg.name}" })}}`,
+      Component: () => <ConnectMenuPage api={this.app.apiClient} />,
       aclSnippet: 'pm.bpm',
     });
 
@@ -73,8 +85,13 @@ export class PluginBpmClient extends Plugin {
       }
     }
 
-    // The task inbox block of modern pages (STORY-082).
-    this.flowEngine.registerModels({ BpmTaskInboxBlockModel });
+    // The task inbox block of modern pages (STORY-082), and the start, requests and status blocks (STORY-100).
+    this.flowEngine.registerModels({
+      BpmTaskInboxBlockModel,
+      BpmStartBlockModel,
+      BpmMyRequestsBlockModel,
+      BpmProcessStatusBlockModel,
+    });
   }
 }
 

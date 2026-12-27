@@ -18,6 +18,9 @@ export default defineCollection({
     // The key of the module the process belongs to (plugin-modules).
     { type: 'string', name: 'module' },
     { type: 'text', name: 'description' },
+    // The collection of the record a start makes (STORY-100): the form of «Start a process» writes it, and the record
+    // is the business key `<collection>:<id>`. For a NocoBase workflow, its own collection when this is empty.
+    { type: 'string', name: 'collection' },
     { type: 'belongsTo', name: 'owner', target: 'users', foreignKey: 'ownerId' },
     // The roles that may start it.
     {
