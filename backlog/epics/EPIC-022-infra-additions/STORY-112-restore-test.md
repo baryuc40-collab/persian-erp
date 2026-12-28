@@ -13,20 +13,21 @@ model: sonnet   # کار CI با الگوی smoke موجود
 
 ## آنچه از قبل هست
 - آزمون دود ایمیج ([`docker/smoke/image.smoke.ts`](../../../docker/smoke/image.smoke.ts)) نصب تازه را بالا می‌آورد و می‌سنجد.
-- آزمون‌های e2e ورود ماژول‌های مرجع (`e2e/modules/`)، seedهای داده (مثل `e2e/jalali/seed.ts` و `e2e/currency/seed.ts`) و `apiAs` در `e2e/helpers.ts` آماده‌اند.
-- آزمون e2e «درخواست خرید» (`e2e/bpm/purchase.e2e.ts`) فرایند باز می‌سازد.
+- ماژول‌های مرجع همراه `plugin-modules` در کاتالوگ‌اند و با `POST /api/erpModules:import` نصب می‌شوند ([modules/README.md](../../../modules/README.md)).
+- `modules/purchase/seed-sample-data.js` با همان API کاربر، درخواست‌های خرید نمونه را در همه‌ی مرحله‌های فرایند می‌سازد (فقط برای نصب آزمایشی).
+- آزمون‌های e2e ماژول‌ها (`e2e/modules/`)، seedهای داده (مثل `e2e/jalali/seed.ts` و `e2e/currency/seed.ts`) و `apiAs` در `e2e/helpers.ts` آماده‌اند.
 - plugin-backups بازیابی از فایل بارگذاری‌شده را با API دارد (`backups:restoreFromUpload`).
 - دستورهای بازگردانی دستی در [راهنمای نصب](../../../docs/install/README.md#بازگردانی).
 
 ## معیار پذیرش
-- **Given** کار هفتگی `backup-restore` **When** اجرا شود **Then** ایمیج را با Compose بالا می‌آورد، ماژول انبار و چند رکورد و یک فایل پیوست می‌سازد، و با روش STORY-111 پشتیبان می‌گیرد.
-- **Given** همان پشتیبان **When** روی نصب کاملاً تازه (volumeهای خالی) برگردانده شود **Then** رکوردها، فایل پیوست، کاربران، نقش‌ها و ماژول نصب‌شده همان‌اند و کاربر با رمز قبلی وارد می‌شود.
-- **Given** پروفایل `bpm` **When** پیش از پشتیبان یک «درخواست خرید» در مرحله‌ی تأیید باز باشد **Then** پس از بازگردانی همان کار در کارتابل هست و تأییدش فرایند را جلو می‌برد.
+- **Given** کار هفتگی `backup-restore` **When** اجرا شود **Then** ایمیج را با Compose بالا می‌آورد، ماژول‌های اشخاص، انبار و سفارش خرید را نصب می‌کند، چند رکورد و یک فایل پیوست می‌سازد، و با `docker/backup/backup.sh` ([STORY-111](STORY-111-nightly-backup.md)) پشتیبان می‌گیرد.
+- **Given** همان پشتیبان، رمزگشایی‌شده **When** با دستورهای بازگردانی راهنما روی نصب کاملاً تازه (volumeهای خالی) برگردانده شود **Then** رکوردها، فایل پیوست، کاربران، نقش‌ها و ماژول نصب‌شده همان‌اند و کاربر با رمز قبلی وارد می‌شود.
+- **Given** پروفایل `bpm` و درخواست‌های نمونه‌ی `seed-sample-data.js` **When** پیش از پشتیبان یک «درخواست خرید» در مرحله‌ی تأیید باز باشد **Then** پس از بازگردانی همان کار در کارتابل هست و تأییدش فرایند را جلو می‌برد.
 - **Given** PR که `docker/backup/` یا `docker/docker-compose.yml` را عوض کند **When** CI اجرا شود **Then** همین کار روی PR هم اجرا می‌شود.
 - **Given** کار ناموفق **When** تمام شود **Then** لاگ Compose و فایل پشتیبان artifact می‌شوند.
 
 ## یادداشت فنی
-- فایل‌ها: `.github/workflows/backup-restore.yml` (یا کار تازه در `ci.yml` با `dorny/paths-filter`)، `docker/smoke/restore.smoke.ts`، و یک اسکریپت آماده‌سازی داده از روی seedها و fixtureهای e2e که در [STORY-113](STORY-113-upgrade-test-with-data.md) هم به کار می‌رود.
+- فایل‌ها: `.github/workflows/backup-restore.yml` (یا کار تازه در `ci.yml` با `dorny/paths-filter`)، `docker/smoke/restore.smoke.ts`، و یک اسکریپت آماده‌سازی داده (`docker/smoke/seed.ts` یا مانند آن) که از کاتالوگ و `seed-sample-data.js` استفاده می‌کند و [STORY-113](STORY-113-upgrade-test-with-data.md) هم آن را به کار می‌برد.
 - فضای S3 در CI با سرویس MinIO.
 - با پروفایل `bpm` کار سنگین است (Camunda دست‌کم ۴ گیگابایت). پیش‌فرض: بخش موتور فقط در اجرای هفتگی.
 

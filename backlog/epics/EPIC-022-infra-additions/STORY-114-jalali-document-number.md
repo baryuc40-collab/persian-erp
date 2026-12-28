@@ -33,7 +33,8 @@ model: opus   # افزودن قاعده به field-sequence، هم‌زمانی 
 - سرور: plugin-fa در `beforeLoad` قاعده‌ی `jalaliDate` و نوع بازنشانی شمسی را در `sequencePatterns` ثبت می‌کند. چون بازنشانی قاعده‌ی `integer` با cron است، احتمالاً قاعده‌ی تازه‌ی `jalaliInteger` با همان جدول `sequences` لازم است. انتخاب در PR با دلیل.
 - کلاینت: اول افزودن قاعده با تغییر `ruleTypes` رابط فیلد `sequence` در `load` پلاگین، در هر دو کلاینت. اگر نشد، وصله‌ی کوچک در `patches/` با PR بالادستی که رجیستری کلاینت را صادر کند ([CLAUDE.md](../../../CLAUDE.md)).
 - هم‌زمانی: همان تراکنش و قفل field-sequence به کار می‌رود، نه شمارنده‌ی جدا.
-- فایل‌ها: `plugin-fa/src/server/jalali-sequence.ts`، `plugin-fa/src/client/jalali-sequence/`، `modules/purchasing/`، ترجمه‌ها.
+- فایل‌ها: `plugin-fa/src/server/jalali-sequence.ts`، `plugin-fa/src/client/jalali-sequence/`، `modules/purchasing/` (با `build.js` خودش، نه دستی)، ترجمه‌ها.
+- ماژول purchasing نسخه‌ی تازه می‌گیرد و ارتقای ماژول ([EPIC-018](../EPIC-018-module-upgrade/epic.md)) آن را روی نصب‌های قبلی می‌برد. چون ریسه‌های دیگر هم ماژول‌ها را عوض می‌کنند، این استوری پس از ادغام آن‌ها شروع شود.
 
 ## آزمون
 - آزمون خودکار: آزمون سرور برای مرز نوروز، منطقه‌ی زمانی، ۲۰ درخواست هم‌زمان، و سال کبیسه (۳۰ اسفند)؛ آزمون کلاینت برای فرم قاعده.

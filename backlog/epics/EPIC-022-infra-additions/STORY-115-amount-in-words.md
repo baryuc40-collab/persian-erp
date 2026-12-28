@@ -15,7 +15,7 @@ model: sonnet   # تابع خالص با آزمون جدولی
 - فیلد «مبلغ» plugin-fa با واحد ریال یا تومان، ذخیره به ریال ([STORY-054](../EPIC-012-persian-digits-and-text/STORY-054-currency-field.md)، [`shared/iranian-currency.ts`](../../../packages/plugins/@persian-erp/plugin-fa/src/shared/iranian-currency.ts)).
 - [EPIC-012](../EPIC-012-persian-digits-and-text/epic.md) تبدیل به حروف را بیرون گذاشته است.
 - helper جلالی Handlebars برای متن اعلان‌ها ([`jalali-handlebars.ts`](../../../packages/plugins/@persian-erp/plugin-fa/src/server/jalali-handlebars.ts)) الگوی افزودن helper است.
-- کتابخانه‌ی `@persian-tools/persian-tools` (MIT) تابع `numberToWords` دارد. پیش از افزودن وابستگی، اندازه و درستی آن با تابع کوچک خودمان مقایسه می‌شود.
+- کتابخانه‌ی `@persian-tools/persian-tools` (MIT) تابع `numberToWords` دارد، ولی ده‌ها ابزار دیگر را هم با خود می‌آورد و واحد ریال و تومان ندارد. پیش‌فرض: تابع کوچک خودمان، بی وابستگی تازه؛ آزمون جدولی آن با خروجی همان کتابخانه مقایسه می‌شود.
 
 ## معیار پذیرش
 - **Given** تابع مشترک `amountInWords(rial, unit)` **When** این مقدارها داده شوند **Then** خروجی‌ها این‌اند:
