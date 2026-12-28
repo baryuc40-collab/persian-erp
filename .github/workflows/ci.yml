@@ -38,6 +38,7 @@ jobs:
               - 'packages/**'
               - 'NOCOBASE_VERSION'
               - 'package.json'
+              - 'yarn.lock'
               - '.github/workflows/ci.yml'
             camunda:
               - 'docker-compose.yml'
@@ -60,6 +61,9 @@ jobs:
         run: node tools/check-glossary.js
       - name: NocoBase version pin
         run: node tools/check-nocobase-version.js
+      # Before any install: names the manifest that changed without yarn.lock (--frozen-lockfile alone may not).
+      - name: yarn.lock matches the package.json files
+        run: node tools/check-lockfile
       - name: Camunda version pin
         run: node tools/check-camunda-version
       - name: Tool tests
@@ -126,13 +130,7 @@ jobs:
           printf 'services:\n  camunda:\n    ports: ["127.0.0.1:18088:8080", "127.0.0.1:18096:9600"]\n' > "$RUNNER_TEMP/camunda-port.yml"
           docker compose -f docker-compose.yml -f "$RUNNER_TEMP/camunda-port.yml" --profile bpm up -d camunda
       - name: Install
-        run: yarn install --ignore-engines --network-timeout 600000
-      - name: Upload generated yarn.lock
-        if: hashFiles('yarn.lock') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: yarn-lock
-          path: yarn.lock
+        run: yarn install --frozen-lockfile --ignore-engines --network-timeout 600000
       - name: Translation coverage
         run: |
           node tools/i18n-report
@@ -216,7 +214,7 @@ jobs:
           cp .env.example .env
           sed -i "s#^APP_KEY=.*#APP_KEY=ci-$(openssl rand -hex 32)#" .env
       - name: Install
-        run: yarn install --ignore-engines --network-timeout 600000
+        run: yarn install --frozen-lockfile --ignore-engines --network-timeout 600000
       - name: Build plugins
         run: yarn build @persian-erp/plugin-fa @persian-erp/plugin-modules --no-dts
       - name: Install and start NocoBase
@@ -352,7 +350,7 @@ jobs:
           printf 'services:\n  camunda:\n    ports: ["127.0.0.1:18088:8080"]\n' > "$RUNNER_TEMP/camunda-port.yml"
           docker compose -f docker-compose.yml -f "$RUNNER_TEMP/camunda-port.yml" --profile bpm up -d camunda
       - name: Install
-        run: yarn install --ignore-engines --network-timeout 600000
+        run: yarn install --frozen-lockfile --ignore-engines --network-timeout 600000
       - name: Build plugins
         run: yarn build @persian-erp/plugin-fa @persian-erp/plugin-modules @persian-erp/plugin-bpm --no-dts
       - name: Wait for the BPMN engine
@@ -440,7 +438,7 @@ jobs:
       - name: Install
         run: |
           cp .env.example .env
-          yarn install --ignore-engines --network-timeout 600000
+          yarn install --frozen-lockfile --ignore-engines --network-timeout 600000
       - name: Build image
         run: docker/build.sh persian-erp:ci
       - name: Image carries the pinned NocoBase version

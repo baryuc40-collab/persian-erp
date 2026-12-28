@@ -1,0 +1,55 @@
+name: Update yarn.lock
+
+# Adding the update-lockfile label to a pull request from this repository rewrites yarn.lock from its package.json
+# files and pushes it to the branch (STORY-109). For contributors whose machine cannot reach every package host;
+# anyone else runs `yarn install --ignore-engines` and commits yarn.lock. CI itself only installs with
+# --frozen-lockfile, so a lock is never changed without a commit that shows it.
+on:
+  pull_request:
+    types: [labeled]
+
+jobs:
+  update:
+    if: >-
+      github.event.label.name == 'update-lockfile' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Scripts are not run: only the lock is wanted, and no code of a new dependency runs with write access.
+      - name: Resolve the dependencies
+        run: yarn install --ignore-scripts --ignore-engines --network-timeout 600000
+      - name: Check the new lock
+        run: node tools/check-lockfile
+      - name: Commit yarn.lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "$(git status --porcelain yarn.lock)" ]; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add yarn.lock
+            git commit -m "Update yarn.lock"
+            git push origin HEAD:${{ github.head_ref }}
+            echo "### yarn.lock updated and pushed to ${{ github.head_ref }}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### yarn.lock was already up to date" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # A push made with GITHUB_TOKEN starts no workflow, and the label event cancelled the CI run in progress
+          # (one CI run per branch), so CI is started by hand either way.
+          gh workflow run ci.yml --ref ${{ github.head_ref }} || echo "Could not start CI; push again to run it."
+      - name: Remove the label
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X DELETE "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/labels/update-lockfile" || true
