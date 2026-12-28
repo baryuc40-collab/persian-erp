@@ -4,6 +4,7 @@ import { BPM_SETTINGS_KEY, BpmSettings } from '../client/BpmSettings';
 import { ConnectMenuPage } from '../client/ConnectMenuPage';
 import { InstancesPage } from '../client/InstancePage';
 import { MonitorPage } from '../client/MonitorPage';
+import { ProcessDesignerPage } from '../client/ProcessDesignerPage';
 import { ProcessPage } from '../client/ProcessPage';
 import { WorkingCalendarPage } from '../client/WorkingCalendarPage';
 import { BpmMonitorBlockModel, BpmProcessesBlockModel } from './ProcessesBlockModel';
@@ -64,6 +65,14 @@ export class PluginBpmClientV2 extends Plugin {
       key: 'menus',
       title: this.t('Connect to a menu'),
       Component: () => <ConnectMenuPage api={this.app.apiClient} />,
+    });
+
+    // The process designer (STORY-103), as a tab of its own.
+    this.pluginSettingsManager.addPageTabItem({
+      menuKey: BPM_SETTINGS_KEY,
+      key: 'designer',
+      title: this.t('Process design'),
+      Component: () => <ProcessDesignerPage api={this.app.apiClient} />,
     });
 
     const workflow = (this.app.pm.get('workflow') || this.app.pm.get('@nocobase/plugin-workflow')) as

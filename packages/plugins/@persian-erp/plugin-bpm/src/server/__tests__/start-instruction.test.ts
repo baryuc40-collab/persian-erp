@@ -106,6 +106,37 @@ describe('workflow node bpm-start', () => {
     });
   });
 
+  it('passes the user behind the workflow as the requester, for a step given to them (STORY-104)', async () => {
+    app.db.collection({ name: 'leave_requests', createdBy: true, fields: [{ type: 'string', name: 'title' }] });
+    await app.db.sync();
+    const user = await app.db.getRepository('users').create({ values: { nickname: 'درخواست‌دهنده' } });
+    const leave = await app.db.getRepository('workflows').create({
+      values: { enabled: true, type: 'collection', config: { mode: 1, collection: 'leave_requests' } },
+    });
+    await app.db.getRepository('flow_nodes').create({
+      values: {
+        workflowId: leave.get('id'),
+        type: 'bpm-start',
+        config: {
+          processKey: 'leave_request',
+          businessKey: 'leave_requests:{{$context.data.id}}',
+          variables: [{ name: 'title', value: '{{$context.data.title}}' }],
+        },
+      },
+    });
+    const record = await app.db
+      .getRepository('leave_requests')
+      .create({ values: { title: 'مرخصی' }, context: { state: { currentUser: user } } });
+    await sleep(500);
+    expect(started).toEqual([
+      {
+        processKey: 'leave_request',
+        businessKey: `leave_requests:${record.get('id')}`,
+        variables: { requesterId: String(user.get('id')), title: 'مرخصی' },
+      },
+    ]);
+  });
+
   it('fails the node with the engine message when the engine refuses the start, and keeps it in the outbox', async () => {
     engine.start = async () => {
       throw new BpmEngineError(

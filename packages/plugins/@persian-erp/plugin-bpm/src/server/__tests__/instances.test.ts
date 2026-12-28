@@ -249,9 +249,9 @@ describe('bpm instance page and process manager work', () => {
         comment: 'برای خط ۲ تولید لازم است',
       }),
     ]);
-    // The connection log keeps the field names only.
+    // The connection log keeps the field names only, with the variable of who did the step (STORY-104).
     const [completed] = await rows('bpmEvents', { event: 'task.complete' });
-    expect(completed.detail).toEqual({ task: 'approve', fields: ['approved', 'managerNote'] });
+    expect(completed.detail).toEqual({ task: 'approve', fields: ['approved', 'managerNote', 'assignee_approve'] });
 
     const { id } = await instanceRow();
     const res = await (await as(manager, 'process_manager')).resource('bpmInstances').detail({ filterByTk: id });

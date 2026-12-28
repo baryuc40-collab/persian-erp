@@ -9,6 +9,7 @@ import bpmEventsCollection from './bpm-events-collection';
 import bpmHistoryCollection from './bpm-history-collection';
 import bpmHolidaysCollection from './bpm-holidays-collection';
 import bpmInstancesCollection from './bpm-instances-collection';
+import bpmDesignsCollection from './bpm-designs-collection';
 import bpmLeasesCollection from './bpm-leases-collection';
 import bpmModelsCollection from './bpm-models-collection';
 import bpmOutboxCollection from './bpm-outbox-collection';
@@ -17,6 +18,7 @@ import bpmSettingsCollection from './bpm-settings-collection';
 import { DEFAULT_WEEK, isDateOnly, parseDuration, parseTimeOfDay, timeZoneName } from './calendar';
 import { Camunda8Engine } from './camunda8';
 import { BpmDeadlines, CALENDARS_COLLECTION, HOLIDAYS_COLLECTION } from './deadlines';
+import { BpmDesigner, DEPLOY_SNIPPET, DESIGNS_COLLECTION } from './designer';
 import { BpmEngine, BpmEngineError, EngineKind, ENGINES } from './engine';
 import { BpmEvents, EventFields, EVENTS_COLLECTION, TrackOptions } from './events';
 import { EngineSettings } from './http';
@@ -52,6 +54,18 @@ export const BPM_RESOURCE = 'bpm';
 export const BPM_SNIPPET = 'pm.bpm';
 const NAMESPACE = '@persian-erp/plugin-bpm';
 const SETTINGS_ID = 1;
+// The actions of the resource bpm for administrators; bpm:deploy needs the snippet pm.bpm.deploy (STORY-103) and
+// bpm:metrics a key of its own.
+const BPM_ACTIONS = [
+  'getSettings',
+  'saveSettings',
+  'test',
+  'processes',
+  'monitor',
+  'failures',
+  'retryIncident',
+  'connectMenu',
+];
 // The connection log and the outbox can be read, never changed through the API; outbox rows only by «send again» and
 // «put aside».
 const READ_ACTIONS = ['list', 'get', 'count', 'export'];
@@ -67,11 +81,15 @@ const API_ACTIONS: Record<string, string[]> = {
   [ALERTS_COLLECTION]: READ_ACTIONS,
   // One rule for each kind of alert, made by the plugin; an administrator changes them.
   [ALERT_RULES_COLLECTION]: [...READ_ACTIONS, 'update'],
+  // Drafts of the process designer (STORY-103); «deploy» needs the snippet pm.bpm.deploy.
+  [DESIGNS_COLLECTION]: [...READ_ACTIONS, 'create', 'update', 'destroy', 'validate', 'deploy'],
   // Taken and renewed by the app instances of a cluster.
   [LEASES_COLLECTION]: READ_ACTIONS,
   // The files of each deployment, kept by the plugin (STORY-106).
   [MODELS_COLLECTION]: READ_ACTIONS,
 };
+// Of these, the snippet pm.bpm leaves out what needs another one.
+const DEPLOY_ACTIONS: Record<string, string[]> = { [DESIGNS_COLLECTION]: ['deploy'] };
 const READ_ONLY_MESSAGES: Record<string, string> = {
   [EVENTS_COLLECTION]: 'The connection log is read-only',
   [OUTBOX_COLLECTION]: 'An outbox item can only be sent again or put aside',
@@ -79,6 +97,7 @@ const READ_ONLY_MESSAGES: Record<string, string> = {
   [HISTORY_COLLECTION]: 'The history of an instance is kept by the plugin and is read-only',
   [ALERTS_COLLECTION]: 'The alerts are kept by the monitor and are read-only',
   [ALERT_RULES_COLLECTION]: 'There is one alert rule for each kind; a rule can only be changed',
+  [DESIGNS_COLLECTION]: 'A process model is saved, checked and deployed in the process designer',
   [LEASES_COLLECTION]: 'The leases of the timed work are kept by the plugin and are read-only',
   [MODELS_COLLECTION]: 'The deployed models are kept by the plugin and are read-only',
 };
@@ -132,6 +151,9 @@ export class PluginBpmServer extends Plugin {
   /** The deadlines of tasks on the working calendars and holidays, bpmCalendars and bpmHolidays (STORY-102). */
   deadlines = new BpmDeadlines(this);
 
+  /** The BPMN models of the process designer, bpmDesigns, and their deployment (STORY-103). */
+  designer = new BpmDesigner(this);
+
   /** «Start a process», «My requests» and the process status of a record (STORY-100). */
   requests = new BpmRequests(this);
 
@@ -175,18 +197,28 @@ export class PluginBpmServer extends Plugin {
     this.db.collection(bpmAlertsCollection);
     this.db.collection(bpmLeasesCollection);
     this.db.collection(bpmModelsCollection);
+    this.db.collection(bpmDesignsCollection);
     this.app.acl.registerSnippet({
       name: BPM_SNIPPET,
       actions: [
-        `${BPM_RESOURCE}:*`,
+        ...BPM_ACTIONS.map((action) => `${BPM_RESOURCE}:${action}`),
         `${PROCESSES_COLLECTION}:*`,
         `${CALENDARS_COLLECTION}:*`,
         `${HOLIDAYS_COLLECTION}:*`,
         ...Object.entries(API_ACTIONS).flatMap(([name, actions]) =>
           actions
+            .filter((action) => !DEPLOY_ACTIONS[name]?.includes(action))
             .filter((action) => !(name === INSTANCES_COLLECTION && MANAGER_ACTIONS.includes(action)))
             .map((action) => `${name}:${action}`),
         ),
+      ],
+    });
+    // «Deploy processes»: a model or a file goes to the engine only with it (STORY-103). Roles with pm.* have it.
+    this.app.acl.registerSnippet({
+      name: DEPLOY_SNIPPET,
+      actions: [
+        `${BPM_RESOURCE}:deploy`,
+        ...Object.entries(DEPLOY_ACTIONS).flatMap(([name, actions]) => actions.map((action) => `${name}:${action}`)),
       ],
     });
     // «Manage instances» (STORY-098): the page of one instance, with its history and connection log, and the work of a
@@ -299,6 +331,9 @@ export class PluginBpmServer extends Plugin {
           await this.checkHoliday(ctx);
         }
         if (resourceName === ALERT_RULES_COLLECTION && actionName === 'update') this.checkAlertRule(ctx);
+        if (resourceName === DESIGNS_COLLECTION && ['create', 'update'].includes(actionName)) {
+          await this.designer.checkModel(ctx);
+        }
         await next();
       },
       { tag: 'bpm-read-only', before: 'acl' },
@@ -318,6 +353,8 @@ export class PluginBpmServer extends Plugin {
       [`${OUTBOX_COLLECTION}:resend`]: (ctx: Context, next: Next) => this.outboxAction(ctx, next, 'resend'),
       [`${OUTBOX_COLLECTION}:discard`]: (ctx: Context, next: Next) => this.outboxAction(ctx, next, 'discard'),
       [`${INSTANCES_COLLECTION}:refresh`]: (ctx: Context, next: Next) => this.refreshInstanceAction(ctx, next),
+      [`${DESIGNS_COLLECTION}:validate`]: (ctx: Context, next: Next) => this.designer.validateAction(ctx, next),
+      [`${DESIGNS_COLLECTION}:deploy`]: (ctx: Context, next: Next) => this.designer.deployAction(ctx, next),
       ...Object.fromEntries(
         Object.entries(this.instances.actions).map(([name, action]) => [`${INSTANCES_COLLECTION}:${name}`, action]),
       ),
