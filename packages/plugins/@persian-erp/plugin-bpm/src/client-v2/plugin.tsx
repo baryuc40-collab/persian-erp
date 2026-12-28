@@ -4,8 +4,10 @@ import { BPM_SETTINGS_KEY, BpmSettings } from '../client/BpmSettings';
 import { ConnectMenuPage } from '../client/ConnectMenuPage';
 import { InstancesPage } from '../client/InstancePage';
 import { MonitorPage } from '../client/MonitorPage';
+import { ProcessDesignerPage } from '../client/ProcessDesignerPage';
 import { ProcessPage } from '../client/ProcessPage';
 import { WorkingCalendarPage } from '../client/WorkingCalendarPage';
+import { BpmMonitorBlockModel, BpmProcessesBlockModel } from './ProcessesBlockModel';
 import { BpmTaskInboxBlockModel } from './TaskInboxBlockModel';
 import { BpmMyRequestsBlockModel, BpmProcessStatusBlockModel, BpmStartBlockModel } from './RequestBlockModels';
 
@@ -65,6 +67,14 @@ export class PluginBpmClientV2 extends Plugin {
       Component: () => <ConnectMenuPage api={this.app.apiClient} />,
     });
 
+    // The process designer (STORY-103), as a tab of its own.
+    this.pluginSettingsManager.addPageTabItem({
+      menuKey: BPM_SETTINGS_KEY,
+      key: 'designer',
+      title: this.t('Process design'),
+      Component: () => <ProcessDesignerPage api={this.app.apiClient} />,
+    });
+
     const workflow = (this.app.pm.get('workflow') || this.app.pm.get('@nocobase/plugin-workflow')) as
       | {
           registerInstruction?: (type: string, instruction: unknown) => void;
@@ -99,12 +109,15 @@ export class PluginBpmClientV2 extends Plugin {
       }
     }
 
-    // The task inbox block of modern pages (STORY-082), and the start, requests and status blocks (STORY-100).
+    // The task inbox block of modern pages (STORY-082), the start, requests and status blocks (STORY-100), and the
+    // process management and monitoring blocks of the «Processes» menu (STORY-096).
     this.flowEngine.registerModels({
       BpmTaskInboxBlockModel,
       BpmStartBlockModel,
       BpmMyRequestsBlockModel,
       BpmProcessStatusBlockModel,
+      BpmProcessesBlockModel,
+      BpmMonitorBlockModel,
     });
 
     // The engine's tasks in the task center, beside the workflows' own (STORY-101).

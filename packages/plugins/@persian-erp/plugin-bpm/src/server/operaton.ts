@@ -12,6 +12,7 @@ import {
   FormField,
   InstanceState,
   ProcessDefinition,
+  ProcessStatistics,
   ServiceTask,
   TaskQuery,
   tally,
@@ -616,6 +617,20 @@ export class OperatonEngine implements BpmEngine {
     if (!processKeys.length) return [];
     const rows = await this.all('POST', '/process-instance', { processDefinitionKeyIn: processKeys });
     return rows.map((row) => String(row.id));
+  }
+
+  /** The same counts as Camunda 8's: running instances of every version, and those of them with an incident. */
+  async processStatistics(processKeys: string[]) {
+    const counts = await Promise.all(
+      processKeys.map(async (processKey): Promise<ProcessStatistics> => {
+        const [running, incidents] = await Promise.all([
+          this.call<Row>('POST', '/process-instance/count', { processDefinitionKey: processKey }),
+          this.call<Row>('POST', '/process-instance/count', { processDefinitionKey: processKey, withIncident: true }),
+        ]);
+        return { processKey, running: Number(running?.count) || 0, incidents: Number(incidents?.count) || 0 };
+      }),
+    );
+    return counts.filter((count) => count.running);
   }
 
   private async incident(row: Row): Promise<EngineIncident> {

@@ -2,6 +2,7 @@ import { Plugin } from '@nocobase/client';
 import React from 'react';
 // @ts-ignore
 import pkg from '../../package.json';
+import { BpmMonitorBlockModel, BpmProcessesBlockModel } from '../client-v2/ProcessesBlockModel';
 import { BpmTaskInboxBlockModel } from '../client-v2/TaskInboxBlockModel';
 import {
   BpmMyRequestsBlockModel,
@@ -12,6 +13,7 @@ import { BPM_SETTINGS_KEY, BpmSettings } from './BpmSettings';
 import { ConnectMenuPage } from './ConnectMenuPage';
 import { InstancesPage } from './InstancePage';
 import { MonitorPage } from './MonitorPage';
+import { ProcessDesignerPage } from './ProcessDesignerPage';
 import { ProcessPage } from './ProcessPage';
 import { WorkingCalendarPage } from './WorkingCalendarPage';
 
@@ -64,6 +66,13 @@ export class PluginBpmClient extends Plugin {
       aclSnippet: 'pm.bpm',
     });
 
+    // The process designer (STORY-103), a tab of its own; deploying needs the snippet pm.bpm.deploy as well.
+    this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.designer`, {
+      title: `{{t("Process design", { ns: "${pkg.name}" })}}`,
+      Component: () => <ProcessDesignerPage api={this.app.apiClient} />,
+      aclSnippet: 'pm.bpm',
+    });
+
     // The workflow pages use the same node in both clients, as the NocoBase workflow plugins do.
     const workflow = (this.app.pm.get('workflow') as unknown) as
       | {
@@ -99,12 +108,15 @@ export class PluginBpmClient extends Plugin {
       }
     }
 
-    // The task inbox block of modern pages (STORY-082), and the start, requests and status blocks (STORY-100).
+    // The task inbox block of modern pages (STORY-082), the start, requests and status blocks (STORY-100), and the
+    // process management and monitoring blocks of the «Processes» menu (STORY-096).
     this.flowEngine.registerModels({
       BpmTaskInboxBlockModel,
       BpmStartBlockModel,
       BpmMyRequestsBlockModel,
       BpmProcessStatusBlockModel,
+      BpmProcessesBlockModel,
+      BpmMonitorBlockModel,
     });
 
     // The engine's tasks in the task center, beside the workflows' own (STORY-101).
