@@ -19,7 +19,7 @@
 7. **سرور:** یک سرور لینوکسی با Docker برای محیط آزمایشی (staging).
 8. **حساب و بودجه‌ی Claude:** اشتراک Claude برای Claude Code و/یا کلید API برای ترجمه‌ی دسته‌ای.
 
-9. **هشدار امنیتی وابستگی‌ها (STORY-110):** در GitHub، Settings ← Code security ← Dependabot alerts را روشن کنید (رایگان؛ توکن عامل اجازه‌ی این تنظیم را ندارد). Dependabot security updates را خاموش بگذارید. CodeQL با گردش‌کار `codeql.yml` اجرا می‌شود، پس default setup را روشن نکنید.
+9. **هشدار امنیتی وابستگی‌ها (STORY-110):** در GitHub، Settings ← Code security ← **Dependency graph** و **Dependabot alerts** را روشن کنید (رایگان؛ توکن عامل اجازه‌ی این تنظیم را ندارد). تا Dependency graph خاموش است، کار «Dependency review» در CI فقط هشدار می‌دهد و وابستگی تازه را نمی‌سنجد. Dependabot security updates را خاموش بگذارید. CodeQL با گردش‌کار `codeql.yml` اجرا می‌شود، پس default setup را روشن نکنید.
 
 ## تصمیم‌های محصولی (قبل از فاز ۵)
 

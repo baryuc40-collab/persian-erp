@@ -84,7 +84,21 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v4
+      # The review needs the dependency graph (Settings > Code security). While it is off, this job warns and passes,
+      # so it does not block every pull request; docs/plan/03-owner-tasks.md says how to turn it on.
+      - name: Dependency graph is on
+        id: graph
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${{ github.repository }}/dependency-graph/compare/${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}" > /dev/null; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::The dependency graph of this repository is off, so new dependencies were not reviewed. Turn it on in Settings > Code security (docs/plan/03-owner-tasks.md)."
+            echo "on=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/dependency-review-action@v4
+        if: steps.graph.outputs.on == 'true'
         with:
           fail-on-severity: high
           comment-summary-in-pr: on-failure

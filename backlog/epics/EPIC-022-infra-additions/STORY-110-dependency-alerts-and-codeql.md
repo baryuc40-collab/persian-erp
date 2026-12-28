@@ -32,7 +32,7 @@ model: sonnet   # پیکربندی GitHub با الگوی روشن
 
 ## پیاده‌سازی
 - CodeQL به‌جای default setup با گردش‌کار `.github/workflows/codeql.yml` (advanced setup) اجرا می‌شود، چون توکن عامل اجازه‌ی تنظیمات Code security را ندارد و این راه کار صاحب پروژه را کم می‌کند. همان زبان‌ها (JavaScript/TypeScript و Actions) و مجموعه‌ی پرسش default را دارد، روی PR، main و هر شنبه.
-- روشن کردن Dependabot alerts همچنان با صاحب پروژه است: بند ۹ [`docs/plan/03-owner-tasks.md`](../../../docs/plan/03-owner-tasks.md).
+- روشن کردن Dependency graph و Dependabot alerts همچنان با صاحب پروژه است: بند ۹ [`docs/plan/03-owner-tasks.md`](../../../docs/plan/03-owner-tasks.md). تا Dependency graph خاموش است، کار «Dependency review» با هشدار می‌گذرد تا همه‌ی PRها را نبندد؛ پس از روشن شدن خودکار سختگیر می‌شود.
 
 ## آزمون
 - آزمون خودکار: PR آزمایشی که بسته‌ای با آسیب‌پذیری شناخته‌شده اضافه کند و کار بررسی را بشکند (ادغام نمی‌شود).
