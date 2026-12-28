@@ -108,8 +108,10 @@ test('a BPMN process is drawn in Persian, checked and deployed as <processId>.bp
 
   const [deployed] = await api.call(`bpmDesigns:list?${query({ processId: PROCESS_ID })}`);
   expect(deployed).toMatchObject({ status: 'deployed', version: 1 });
-  const processes = await api.call('bpm:processes');
-  expect(processes).toEqual(expect.arrayContaining([expect.objectContaining({ key: PROCESS_ID, version: 1 })]));
+  // Camunda 8's searches have a deployment a moment after it is made.
+  await expect
+    .poll(() => api.call('bpm:processes'), { timeout: 30000 })
+    .toEqual(expect.arrayContaining([expect.objectContaining({ key: PROCESS_ID, version: 1 })]));
   const [event] = await api.call(`bpmEvents:list?${query({ event: 'deploy', processKey: PROCESS_ID })}`);
   expect(event).toMatchObject({ status: 'ok', detail: expect.objectContaining({ file: `${PROCESS_ID}.bpmn` }) });
   expect(event.userId).toBeTruthy();
