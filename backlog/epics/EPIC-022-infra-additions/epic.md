@@ -121,7 +121,7 @@ owner: mmsh
 | شناسه | عنوان | سود | هزینه | مدل | وضعیت |
 | --- | --- | --- | --- | --- | --- |
 | [STORY-109](STORY-109-yarn-lock.md) | قفل نسخه‌ی وابستگی‌ها با `yarn.lock` | زیاد | کم | sonnet | done |
-| [STORY-110](STORY-110-dependency-alerts-and-codeql.md) | هشدار امنیتی وابستگی‌ها، بررسی وابستگی در PR و CodeQL | متوسط | کم | sonnet | todo |
+| [STORY-110](STORY-110-dependency-alerts-and-codeql.md) | هشدار امنیتی وابستگی‌ها، بررسی وابستگی در PR و CodeQL | متوسط | کم | sonnet | done |
 | [STORY-111](STORY-111-nightly-backup.md) | پشتیبان شبانه با نگه‌داری و ارسال بیرون از سرور | زیاد | متوسط | sonnet | todo |
 | [STORY-112](STORY-112-restore-test.md) | آزمون بازگردانی پشتیبان در CI | زیاد | متوسط | sonnet | todo |
 | [STORY-113](STORY-113-upgrade-test-with-data.md) | آزمون ارتقا با داده، ماژول‌ها و فرایند | زیاد | زیاد | opus | todo |

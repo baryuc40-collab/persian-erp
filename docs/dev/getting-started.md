@@ -139,6 +139,18 @@ docker/camunda/check.sh   # سلامت، نسخه، رمز و پایگاه دا�
 - اگر lock تازه آزمونی را شکست، آن را با `resolutions` در `package.json` یا اصلاح کد رفع کنید، نه با پاک کردن lock.
 - نسخه‌ی NocoBase را با `yarn upgrade:nocobase` عوض کنید ([فهرست کار](upgrade.md))؛ این ابزار lock را هم به‌روز می‌کند.
 
+## هشدارهای امنیتی
+
+سه بررسی وابستگی و کد ناامن را پیش از ادغام نشان می‌دهند (STORY-110):
+
+| بررسی | کجا دیده می‌شود | با آن چه کنید |
+| --- | --- | --- |
+| کار «Dependency review» در CI | روی PR؛ اگر شکست بخورد، خلاصه‌اش در یک نظر روی PR می‌آید | PR وابستگی تازه یا ارتقایافته‌ای با آسیب‌پذیری high یا critical آورده است. نسخه‌ی سالم را بگذارید یا وابستگی را حذف کنید. |
+| CodeQL (`codeql.yml`) روی هر PR، main و هر شنبه | Security ← Code scanning، و روی خط‌های همان PR | یافته‌ی درست را در همان PR رفع کنید. اگر یافته نادرست است، در Code scanning با دلیل Dismiss کنید. |
+| Dependabot alerts روی `yarn.lock` | Security ← Dependabot | وابستگی‌ها بیشتر از `@nocobase/*` می‌آیند، پس اول ببینید وصله‌ی تازه‌ی NocoBase آن را رفع کرده یا نه ([ارتقا](upgrade.md)). اگر نه، نسخه‌ی سالم را در `resolutions` در `package.json` بگذارید، lock را به‌روز کنید ([وابستگی‌ها](#وابستگیها)) و CI کامل را ببینید. |
+
+Dependabot فقط ماهی یک PR برای نسخه‌ی GitHub Actionها باز می‌کند (`.github/dependabot.yml`). برای npm و ایمیج‌های Docker PR خودکار نمی‌سازد، چون نسخه‌ی آن‌ها با `NOCOBASE_VERSION` و `CAMUNDA_VERSION` عوض می‌شود ([تصمیم ۰۰۰۲](../decisions/0002-version-policy.md)). Dependabot security updates هم خاموش می‌ماند، چون PRهایش وابستگی‌های درونی NocoBase را جابه‌جا می‌کنند.
+
 ## پلاگین جدید
 
 ```bash

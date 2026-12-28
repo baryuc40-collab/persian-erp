@@ -1,0 +1,18 @@
+# Version updates only for the GitHub Actions of the workflows, once a month in one pull request (STORY-110).
+# npm is left out on purpose: almost every dependency comes from @nocobase/*, whose version moves only with
+# yarn upgrade:nocobase (decision 0002), and the Docker images are pinned to NOCOBASE_VERSION and CAMUNDA_VERSION.
+# Vulnerable npm packages still raise Dependabot alerts from yarn.lock; fix them by upgrading NocoBase or with a
+# resolutions entry in package.json (docs/dev/getting-started.md#هشدارهای-امنیتی).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      timezone: Asia/Tehran
+    groups:
+      github-actions:
+        patterns: ['*']
+    commit-message:
+      prefix: ci
+    labels: [dependencies]
