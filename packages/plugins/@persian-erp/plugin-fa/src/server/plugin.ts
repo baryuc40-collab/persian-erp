@@ -11,6 +11,7 @@ import { readLocalePack } from './locale-pack';
 import { installJalaliWorkflowRanges } from './jalali-workflow';
 import {
   CALENDAR_FIELD,
+  PRINT_FIELD,
   CalendarSetting,
   getCalendarSetting,
   settingsActions,
@@ -36,7 +37,14 @@ export class PluginFaServer extends Plugin {
       reset: async () => {},
     });
     // The system's default calendar; see settings.ts. New columns are added when the plugin is enabled or upgraded.
-    this.db.extendCollection({ name: 'systemSettings', fields: [{ type: 'string', name: CALENDAR_FIELD }] });
+    this.db.extendCollection({
+      name: 'systemSettings',
+      fields: [
+        { type: 'string', name: CALENDAR_FIELD },
+        // The letterhead of printed documents (STORY-116).
+        { type: 'json', name: PRINT_FIELD },
+      ],
+    });
     this.app.acl.registerSnippet({ name: SETTINGS_SNIPPET, actions: [`${SETTINGS_RESOURCE}:setSettings`] });
   }
 

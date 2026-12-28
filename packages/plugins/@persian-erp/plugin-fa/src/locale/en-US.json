@@ -59,5 +59,17 @@
   "Used for users who have not chosen a calendar, and for workflows.": "Used for users who have not chosen a calendar, and for workflows.",
   "By language (Jalali in Persian)": "By language (Jalali in Persian)",
   "Save": "Save",
-  "Saved successfully": "Saved successfully"
+  "Saved successfully": "Saved successfully",
+  "Print layout": "Print layout",
+  "Signature boxes": "Signature boxes",
+  "Prepared by, approved by and received by, below the last page": "Prepared by, approved by and received by, below the last page",
+  "Paper size": "Paper size",
+  "Prepared by": "Prepared by",
+  "Approved by": "Approved by",
+  "Received by": "Received by",
+  "Page {{page}} of {{pages}}": "Page {{page}} of {{pages}}",
+  "Print letterhead": "Print letterhead",
+  "Company name": "Company name",
+  "Logo address": "Logo address",
+  "A web address, or a path on this server such as /storage/uploads/logo.png": "A web address, or a path on this server such as /storage/uploads/logo.png"
 }

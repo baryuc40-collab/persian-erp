@@ -59,5 +59,17 @@
   "Used for users who have not chosen a calendar, and for workflows.": "برای کاربرانی که خودشان تقویمی انتخاب نکرده‌اند و برای گردش‌کارها به کار می‌رود.",
   "By language (Jalali in Persian)": "بر اساس زبان (شمسی در فارسی)",
   "Save": "ذخیره",
-  "Saved successfully": "با موفقیت ذخیره شد"
+  "Saved successfully": "با موفقیت ذخیره شد",
+  "Print layout": "چیدمان چاپ",
+  "Signature boxes": "جای امضا",
+  "Prepared by, approved by and received by, below the last page": "کادرهای تهیه‌کننده، تأییدکننده و گیرنده، پایین آخرین صفحه",
+  "Paper size": "اندازه‌ی کاغذ",
+  "Prepared by": "تهیه‌کننده",
+  "Approved by": "تأییدکننده",
+  "Received by": "گیرنده",
+  "Page {{page}} of {{pages}}": "صفحه {{page}} از {{pages}}",
+  "Print letterhead": "سربرگ چاپ",
+  "Company name": "نام شرکت",
+  "Logo address": "نشانی لوگو",
+  "A web address, or a path on this server such as /storage/uploads/logo.png": "نشانی وب، یا مسیری روی همین سرور مثل /storage/uploads/logo.png"
 }

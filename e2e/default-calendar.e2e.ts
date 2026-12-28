@@ -27,7 +27,8 @@ test('the settings page saves the default calendar', async ({ page, playwright, 
   await expect(page.getByLabel('بر اساس زبان (شمسی در فارسی)')).toBeChecked();
   await page.getByLabel('میلادی').check();
   const saved = page.waitForResponse((res) => res.url().includes('persianErp:setSettings'));
-  await page.getByRole('button', { name: 'ذخیره' }).click();
+  // The first card of the page is the calendar's; the letterhead card has its own Save button.
+  await page.getByRole('button', { name: 'ذخیره' }).first().click();
   expect((await saved).ok()).toBeTruthy();
   const api = await apiAs(playwright, baseURL!);
   expect(await api.call('persianErp:getSettings')).toEqual({ calendar: 'gregory' });
