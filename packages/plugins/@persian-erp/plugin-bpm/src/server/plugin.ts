@@ -36,6 +36,9 @@ import { BpmModuleProcesses } from './module-processes';
 import { ALERT_RULES_COLLECTION, ALERTS_COLLECTION, BpmMonitor } from './monitor';
 import { OperatonEngine } from './operaton';
 import { BpmOutbox, OUTBOX_COLLECTION } from './outbox';
+import { BpmMenus } from './menus';
+import { BpmRequests, REQUESTS_RESOURCE } from './requests';
+import { BpmProcessPage } from './process-page';
 import { BpmRegistry, BUILDERS, INSTANCES_COLLECTION, PROCESSES_COLLECTION } from './registry';
 import { SERVICE_TASK_TRIGGER, ServiceTaskTrigger } from './service-task-trigger';
 import { START_INSTRUCTION, StartProcessInstruction } from './start-instruction';
@@ -130,6 +133,12 @@ export class PluginBpmServer extends Plugin {
   /** The task inbox, and the counter of its tasks in the task center of plugin-workflow (STORY-082, STORY-101). */
   inbox = new TaskInbox(this);
 
+  /** «Start a process», «My requests» and the process status of a record (STORY-100). */
+  requests = new BpmRequests(this);
+
+  /** The wizard «Connect to a menu» (STORY-100). */
+  menus = new BpmMenus(this);
+
   /** The page of one instance and the work of a process manager on it, with bpmHistory (STORY-098). */
   instances = new BpmInstances(this);
 
@@ -138,6 +147,9 @@ export class PluginBpmServer extends Plugin {
 
   /** The processes of ERP modules, for plugin-modules to export, import, upgrade and remove (STORY-106). */
   moduleProcesses = new BpmModuleProcesses(this);
+
+  /** The page of one process: its diagram with the numbers of each step, and its open instances (STORY-097). */
+  processPage = new BpmProcessPage(this);
 
   async beforeLoad() {
     this.db.collection(bpmSettingsCollection);
@@ -183,6 +195,8 @@ export class PluginBpmServer extends Plugin {
       ['list', 'listMine', 'stats', 'get', 'claim', 'unclaim', 'complete'],
       'loggedIn',
     );
+    // The same for the requests: each action checks the start roles of the process or who may see the instance.
+    this.app.acl.allow(REQUESTS_RESOURCE, ['catalog', 'start', 'mine', 'status'], 'loggedIn');
     // For Prometheus, with the key of BPM_METRICS_KEY instead of a user; off while it is not set.
     this.app.acl.allow(BPM_RESOURCE, 'metrics', 'public');
     // A user whose roles may not read bpmInstances still reads the instances they started (STORY-095).
@@ -304,9 +318,16 @@ export class PluginBpmServer extends Plugin {
         failures: (ctx: Context, next: Next) => this.failuresAction(ctx, next),
         retryIncident: (ctx: Context, next: Next) => this.retryIncidentAction(ctx, next),
         metrics: (ctx: Context, next: Next) => this.metricsAction(ctx, next),
+        processDiagram: (ctx: Context, next: Next) => this.processDiagramAction(ctx, next),
+        processInstances: (ctx: Context, next: Next) => this.processInstancesAction(ctx, next),
+        connectMenu: async (ctx: Context, next: Next) => {
+          ctx.body = await this.menus.connect(ctx, ctx.action.params.values || {});
+          await next();
+        },
       },
     });
     this.app.resourceManager.define({ name: TASKS_RESOURCE, actions: this.inbox.actions });
+    this.app.resourceManager.define({ name: REQUESTS_RESOURCE, actions: this.requests.actions });
     this.listenTasks();
   }
 
@@ -468,6 +489,10 @@ export class PluginBpmServer extends Plugin {
       ctx.throw(400, this.tr(ctx, 'This process is in the list already'));
     }
     values.key = key;
+    if (typeof values.collection === 'string') values.collection = values.collection.trim() || null;
+    if (values.collection && !this.db.getCollection(values.collection as string)) {
+      ctx.throw(400, this.tr(ctx, 'There is no collection {{collection}}', { collection: String(values.collection) }));
+    }
     if (values.deadlines !== undefined && values.deadlines !== null)
       values.deadlines = this.checkDeadlines(ctx, values);
     ctx.action.params.values = values;
@@ -574,6 +599,45 @@ export class PluginBpmServer extends Plugin {
       values[name] = [...new Set((value as string[]).map((item) => item.trim()))];
     }
     ctx.action.params.values = values;
+  }
+
+  /** An action whose errors of the plugin are answered in the user's language, with their status or 400. */
+  private async answer(ctx: Context, next: Next, run: () => Promise<unknown>) {
+    try {
+      ctx.body = await run();
+    } catch (error) {
+      if (error instanceof BpmEngineError) ctx.throw(error.status || 400, this.tr(ctx, error.message, error.values));
+      throw error;
+    }
+    await next();
+  }
+
+  /**
+   * The page of one process (STORY-097): params processId and version, the current version when it is left out. The
+   * engine's reads are logged when they fail, under the correlation ID the answer carries (STORY-093), and a message of
+   * an engine that does not answer is in the user's language.
+   */
+  async processDiagramAction(ctx: Context, next: Next) {
+    const { processId, version } = ctx.action.params;
+    const correlationId: string = (ctx.state.bpmCorrelationId ||= randomUUID());
+    ctx.set('X-Correlation-Id', correlationId);
+    const userId = ctx.state.currentUser?.id ?? null;
+    return this.answer(ctx, next, () =>
+      traces.run({ correlationId }, () =>
+        this.processPage.diagram(processId, version, {
+          translate: (message, values) => this.tr(ctx, message, values),
+          track: (event, fields, run) => this.events.track(event, { ...fields, userId }, run, { readOnly: true }),
+        }),
+      ),
+    );
+  }
+
+  // The open instances under the diagram: params processId, version, step (the ID of a step), page and pageSize.
+  async processInstancesAction(ctx: Context, next: Next) {
+    const { processId, version, step, page, pageSize } = ctx.action.params;
+    return this.answer(ctx, next, () =>
+      this.processPage.instances(processId, version, step, Number(page) || 1, Number(pageSize) || 20),
+    );
   }
 
   // The monitoring page (STORY-099): the engine, the worker, the outbox, the nightly check and the open alerts.

@@ -102,7 +102,12 @@ describe('bpm task inbox', () => {
       const mine = !!q.assignee && t.assignee === q.assignee;
       const group = t.candidateGroups.some((g) => q.candidateGroups.includes(g));
       const scoped = q.scope === 'mine' ? mine : q.scope === 'group' ? group : mine || group;
-      return scoped && (!q.unassigned || !t.assignee) && (!q.dueBefore || (!!t.dueAt && t.dueAt < q.dueBefore));
+      return (
+        scoped &&
+        (!q.unassigned || !t.assignee) &&
+        (!q.dueBefore || (!!t.dueAt && t.dueAt < q.dueBefore)) &&
+        (!q.processKey || t.processKey === q.processKey)
+      );
     };
     const engine: Partial<BpmEngine> = {
       searchUserTasks: async (q, page) => {

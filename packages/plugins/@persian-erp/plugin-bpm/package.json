@@ -11,6 +11,9 @@
   ],
   "main": "dist/server/index.js",
   "dependencies": {},
+  "devDependencies": {
+    "bpmn-js": "^18.33.1"
+  },
   "peerDependencies": {
     "@nocobase/client": "2.x",
     "@nocobase/client-v2": "2.x",

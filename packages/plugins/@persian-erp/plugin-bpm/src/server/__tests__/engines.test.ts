@@ -56,6 +56,8 @@ interface EngineCase {
   unknownInstance: string;
   /** What health() says of an engine that is up: UP from Camunda's check, null from Operaton, which has none. */
   health: string | null;
+  /** Camunda 8 says since when an instance waits at a step; Operaton's activity instance tree does not (STORY-097). */
+  stepsStart: boolean;
   incidentMessages(settings: EngineSettings, instanceId: string): Promise<string[]>;
 }
 
@@ -74,6 +76,7 @@ const CASES: EngineCase[] = [
     keepsMessages: false,
     unknownInstance: '00000000-0000-0000-0000-000000000000',
     health: null,
+    stepsStart: false,
     incidentMessages: async (settings, instanceId) =>
       (
         await engineRequest(settings, `${settings.url}/engine-rest/incident?processInstanceId=${instanceId}`, {
@@ -102,6 +105,7 @@ const CASES: EngineCase[] = [
     keepsMessages: true,
     unknownInstance: '2251799813000001',
     health: process.env.CAMUNDA_HEALTH_URL ? 'UP' : null,
+    stepsStart: true,
     incidentMessages: async (settings, instanceId) =>
       (
         await engineRequest(settings, `${settings.url}/v2/incidents/search`, {
@@ -376,7 +380,7 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
         processKey: 'purchase_request',
         businessKey: key(21),
       });
-      expect(found.steps).toEqual([{ id: 'approve', name: 'تأیید مدیر' }]);
+      expect(found.steps.map(({ id, name }) => ({ id, name }))).toEqual([{ id: 'approve', name: 'تأیید مدیر' }]);
       expect(found.tasks).toEqual([
         expect.objectContaining({ name: 'تأیید مدیر', assignee: null, candidateGroups: ['purchase_manager'] }),
       ]);
@@ -385,6 +389,12 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
     expect(state.version).toBeGreaterThan(0);
     expect(new Date(state.startedAt).getTime()).toBeGreaterThan(since.getTime());
     expect(state.endedAt).toBeNull();
+    // Since when it waits at the step, where the engine says (STORY-097).
+    if (engineCase.stepsStart) {
+      expect(new Date(state.steps[0].startedAt).getTime()).toBeGreaterThanOrEqual(new Date(state.startedAt).getTime());
+    } else {
+      expect(state.steps[0].startedAt ?? null).toBeNull();
+    }
     await later(async () => {
       expect(await engine.changedInstances(['purchase_request'], since)).toContain(instanceId);
       expect(await engine.activeInstances(['purchase_request'])).toContain(instanceId);
@@ -778,9 +788,20 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
   }, 300000);
 
   it('sends no reminder for a task done before its time (STORY-108)', async () => {
-    await engine.start('purchase_request', key(33), { recordId: 33, needsFinance: false, reminderAfter: 'PT5S' });
+    // Time enough for Camunda 8's searches to show the task, so it is always done before the reminder is due.
+    const dueAt = Date.now() + 15000;
+    const { instanceId } = await engine.start('purchase_request', key(33), {
+      recordId: 33,
+      needsFinance: false,
+      reminderAfter: 'PT15S',
+    });
     await engine.completeUserTask((await openTask(key(33))).id, { approved: false });
-    await new Promise((resolve) => setTimeout(resolve, 8000));
+    expect(Date.now()).toBeLessThan(dueAt);
+    await new Promise((resolve) => setTimeout(resolve, dueAt + 3000 - Date.now()));
+    // Only the rejection is left to run: the timer went away with its task.
+    await later(async () =>
+      expect((await engine.getInstance(instanceId)).steps.map((step) => step.id)).toEqual(['reject']),
+    );
     expect(
       (await engine.fetchServiceTasks('test-worker', [{ name: 'purchase-remind', lockMs: 1000 }], 10)).filter(
         (t) => t.businessKey === key(33),
@@ -806,6 +827,68 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
     },
     60000,
   );
+
+  it('gives the versions and model of a process and the numbers at each of its elements (STORY-097)', async () => {
+    const versions = await later(async () => {
+      const found = await engine.listVersions('purchase_request');
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    });
+    const latest = (await engine.listProcesses()).find((p) => p.key === 'purchase_request');
+    expect(versions[0]).toMatchObject({ id: latest.id, key: 'purchase_request', version: latest.version });
+    expect(versions.map((v) => v.version)).toEqual([...versions.map((v) => v.version)].sort((a, b) => b - a));
+    expect(await engine.listVersions('nothing_like_it')).toEqual([]);
+    const definitionId = versions[0].id;
+    const xml = await engine.getModel(definitionId);
+    expect(xml).toContain('id="purchase_request"');
+    expect(xml).toContain('id="approve"');
+
+    const at = async (elementId: string) =>
+      (await engine.elementCounts(definitionId)).find((c) => c.elementId === elementId) ?? {
+        elementId,
+        active: 0,
+        incidents: 0,
+      };
+    // Other tests leave instances running, so the numbers are compared with those before.
+    const before = { approve: await at('approve'), order: await at('order') };
+    for (const id of [30, 31]) await engine.start('purchase_request', key(id), { recordId: id, needsFinance: false });
+    await later(async () => expect((await at('approve')).active).toBe(before.approve.active + 2));
+
+    // Late: the open tasks past their due date as of a moment, by element; one of the two is past its due date.
+    const lateAt = async (now: Date) =>
+      (await engine.lateTasks(definitionId, now)).find((l) => l.elementId === 'approve')?.count ?? 0;
+    const early = new Date('2026-01-01T07:00:00.000Z');
+    const lateBefore = { now: await lateAt(new Date()), early: await lateAt(early) };
+    await engine.setTaskDueDate((await openTask(key(30))).id, '2026-01-01T08:00:00.000Z');
+    await later(async () => expect(await lateAt(new Date())).toBe(lateBefore.now + 1));
+    expect(await lateAt(early)).toBe(lateBefore.early);
+
+    // One of them goes on to the order and fails there for good: an incident at «order», not a running one.
+    const task = await openTask(key(31));
+    await engine.completeUserTask(task.id, { approved: true });
+    const topics = [{ name: 'place-order', lockMs: 60000 }];
+    const order = await later(async () => {
+      const found = (await engine.fetchServiceTasks('test-worker', topics, 10)).find((t) => t.businessKey === key(31));
+      expect(found).toBeTruthy();
+      return found;
+    });
+    await engine.failServiceTask('test-worker', order.id, { message: 'خطای نمودار', retries: 0, retryMs: 0 });
+    await later(async () => {
+      expect(await at('approve')).toMatchObject({ active: before.approve.active + 1 });
+      expect(await at('order')).toMatchObject({
+        active: before.order.active,
+        incidents: before.order.incidents + 1,
+      });
+    });
+
+    // The approvals done in this run took some time each.
+    const durations = await later(async () => {
+      const found = await engine.elementDurations(definitionId, new Date(Date.now() - 60 * 60 * 1000));
+      expect(found.find((d) => d.elementId === 'approve')?.count).toBeGreaterThan(0);
+      return found;
+    });
+    expect(durations.find((d) => d.elementId === 'approve').averageMs).toBeGreaterThanOrEqual(0);
+  }, 120000);
 
   it('shows the path and model of an instance, and assigns, suspends, resumes, moves and cancels it (STORY-098)', async () => {
     const { instanceId } = await engine.start('purchase_request', key(40), { recordId: 40, needsFinance: false });

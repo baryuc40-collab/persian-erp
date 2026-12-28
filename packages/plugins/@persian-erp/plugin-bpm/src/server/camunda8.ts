@@ -1,6 +1,10 @@
 import {
+  averageDurations,
   BpmEngine,
   BpmEngineError,
+  DURATION_ROWS,
+  ElementCount,
+  ElementLate,
   ElementRun,
   EngineIncident,
   INSTANCE_ACTIONS,
@@ -10,6 +14,7 @@ import {
   ProcessDefinition,
   ServiceTask,
   TaskQuery,
+  tally,
   UserTask,
   Variables,
 } from './engine';
@@ -123,6 +128,8 @@ export class Camunda8Engine implements BpmEngine {
   private definitions = new Map<string, Promise<Row | null>>();
   // The names of the elements of a process definition, by element ID; a name never changes within a definition.
   private elementNames = new Map<string, Promise<string | null>>();
+  // The BPMN XML of each process definition read so far, by its key (STORY-097).
+  private models = new Map<string, Promise<string>>();
   private completed = new Map<string, number>();
 
   constructor(private settings: Camunda8Settings) {
@@ -194,6 +201,74 @@ export class Camunda8Engine implements BpmEngine {
         deploymentId: '',
       }),
     );
+  }
+
+  async listVersions(processKey: string) {
+    const rows = await this.searchAll('/process-definitions/search', {
+      filter: { processDefinitionId: processKey },
+      sort: [{ field: 'version', order: 'desc' }],
+    });
+    return rows.map(
+      (row): ProcessDefinition => ({
+        id: String(row.processDefinitionKey),
+        key: row.processDefinitionId,
+        name: row.name ?? null,
+        version: row.version,
+        deploymentId: '',
+      }),
+    );
+  }
+
+  // A deployed definition never changes, so its model is read once.
+  getModel(definitionId: string) {
+    if (!this.models.has(definitionId)) {
+      const path = `/process-definitions/${encodeURIComponent(definitionId)}/xml`;
+      const xml = this.call<string>('GET', path, undefined, undefined, true);
+      xml.catch(() => this.models.delete(definitionId));
+      this.models.set(definitionId, xml);
+    }
+    return this.models.get(definitionId);
+  }
+
+  // The numbers of Operate's diagram: running instances only. Tested on 8.10.7.
+  async elementCounts(definitionId: string): Promise<ElementCount[]> {
+    const result = await this.call<Row>(
+      'POST',
+      `/process-definitions/${encodeURIComponent(definitionId)}/statistics/element-instances`,
+      {},
+    );
+    return (result?.items || [])
+      .map((row: Row) => ({ elementId: row.elementId, active: row.active || 0, incidents: row.incidents || 0 }))
+      .filter((row: ElementCount) => row.active || row.incidents);
+  }
+
+  // The newest first, so DURATION_ROWS keeps the latest. Tested on 8.10.7.
+  async elementDurations(definitionId: string, since: Date) {
+    const rows = await this.searchAll(
+      '/element-instances/search',
+      {
+        filter: { processDefinitionKey: definitionId, state: 'COMPLETED', startDate: { $gt: since.toISOString() } },
+        sort: [{ field: 'startDate', order: 'desc' }],
+      },
+      DURATION_ROWS,
+    );
+    return averageDurations(
+      rows
+        .filter((row) => !CONTAINERS.includes(row.type) && row.startDate && row.endDate)
+        .map((row) => ({ elementId: row.elementId, startedAt: row.startDate, endedAt: row.endDate })),
+    );
+  }
+
+  // Tested on 8.10.7: the search takes an advanced date filter on dueDate.
+  async lateTasks(definitionId: string, now: Date): Promise<ElementLate[]> {
+    const rows = await this.searchAll('/user-tasks/search', {
+      filter: {
+        processDefinitionKey: definitionId,
+        state: { $in: OPEN_TASK_STATES },
+        dueDate: { $lt: now.toISOString() },
+      },
+    });
+    return tally(rows.filter((row) => !this.hidden(String(row.userTaskKey))).map((row) => row.elementId));
   }
 
   private async runningInstance(processKey: string, businessKey: string) {
@@ -328,6 +403,7 @@ export class Camunda8Engine implements BpmEngine {
     }
     if (query.unassigned) filter.assignee = { $exists: false };
     if (query.dueBefore) filter.dueDate = { $lt: query.dueBefore };
+    if (query.processKey) filter.processDefinitionId = query.processKey;
     return filter;
   }
 
@@ -474,7 +550,11 @@ export class Camunda8Engine implements BpmEngine {
       endedAt: row.endDate ?? null,
       steps: elements
         .filter((element) => !CONTAINERS.includes(element.type))
-        .map((element) => ({ id: element.elementId, name: element.elementName ?? null })),
+        .map((element) => ({
+          id: element.elementId,
+          name: element.elementName ?? null,
+          startedAt: element.startDate ?? null,
+        })),
       tasks: tasks
         .filter((task) => !this.hidden(String(task.userTaskKey)))
         .map((task) => ({
@@ -622,13 +702,7 @@ export class Camunda8Engine implements BpmEngine {
   async getInstanceModel(instanceId: string) {
     const row = await this.instanceRow(instanceId);
     if (!row) return null;
-    return this.call<string>(
-      'GET',
-      `/process-definitions/${encodeURIComponent(row.processDefinitionKey)}/xml`,
-      undefined,
-      undefined,
-      true,
-    );
+    return this.getModel(String(row.processDefinitionKey));
   }
 
   async getInstancePath(instanceId: string): Promise<InstancePath> {

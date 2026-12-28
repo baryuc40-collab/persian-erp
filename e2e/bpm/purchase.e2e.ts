@@ -1,7 +1,7 @@
 import { Browser, expect, Locator, Page, test } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
-import { Api, apiAs, enablePersian } from '../helpers';
+import { Api, apiAs, enablePersian, openAs } from '../helpers';
 import { removeImportedModule } from '../modules/remove-module';
 
 // The purchase request of the BPMN proof of concept (STORY-083), end to end against a real engine: the «درخواست
@@ -433,5 +433,141 @@ test('a process manager opens the page of a request, gives its task to someone e
     await api.call(`users:destroy?filterByTk=${user.id}`);
   }
   await api.call(`roles:destroy?filterByTk=${role}`);
+  await api.request.dispose();
+});
+
+test('an approval left open reminds the users of its role, and stays open (STORY-108)', async ({
+  playwright,
+  baseURL,
+}) => {
+  test.setTimeout(180 * 1000);
+  const api = await apiAs(playwright, baseURL as string);
+  // Characters a message template would escape have to arrive as they were typed.
+  const title = `مانیتور 24" & کابل ${run}`;
+  const as = async (email: string) => {
+    const signedIn = await api.request.post('/api/auth:signIn', {
+      headers: { 'X-Authenticator': 'basic' },
+      data: { account: email, password: PASSWORD },
+    });
+    const headers = { Authorization: `Bearer ${(await signedIn.json()).data.token}` };
+    return async (action: string, data?: unknown) => {
+      const res = await api.request.post(`/api/${action}`, { headers, data });
+      expect(res.ok(), `${action}: ${await res.text()}`).toBeTruthy();
+      return (await res.json()).data;
+    };
+  };
+  const [requester, manager, finance] = await Promise.all([REQUESTER, MANAGER, FINANCE].map((u) => as(u.email)));
+  type Call = typeof manager;
+  const taskOf = async (call: Call) => {
+    let task: { id: string; name: string } | undefined;
+    await eventually(async () => {
+      task = (await call('bpmTasks:list')).find((t: { record: { title: string } | null }) => t.record?.title === title);
+      expect(task).toBeTruthy();
+    });
+    return task as { id: string; name: string };
+  };
+  const reminders = async (call: Call) =>
+    (await call('myInAppMessages:list?limit=100')).messages.filter(
+      (m: { content: string }) => m.content === `درخواست خرید «${title}» منتظر تأیید شماست`,
+    ).length;
+
+  // The module starts the process with the two days of the model. So this request is decided first, and then a workflow
+  // of the test starts the process for it again with a reminder after two seconds.
+  const { id } = await requester(`${COLLECTION}:create`, { title, amount: '1000' });
+  await manager(`bpmTasks:complete?filterByTk=${(await taskOf(manager)).id}`, { approved: false });
+  await eventually(async () => {
+    const instances = await api.call(`bpmInstances:list?${query({ recordId: String(id) })}`);
+    expect(instances.map((i: { status: string }) => i.status)).toEqual(['completed']);
+  });
+  const workflow = await api.call('workflows:create', {
+    title: `یادآوری زود ${run}`,
+    type: 'collection',
+    enabled: true,
+    config: { mode: 2, collection: COLLECTION, changed: ['description'] },
+  });
+  try {
+    await api.call(`workflows/${workflow.id}/nodes:create`, {
+      type: 'bpm-start',
+      title: 'شروع',
+      config: {
+        processKey: 'purchase_request',
+        businessKey: `${COLLECTION}:{{$context.data.id}}`,
+        variables: [
+          { name: 'recordId', value: '{{$context.data.id}}' },
+          { name: 'needsFinance', value: true },
+          { name: 'reminderAfter', value: 'PT2S' },
+        ],
+      },
+    });
+    await api.call(`${COLLECTION}:update?filterByTk=${id}`, { description: 'دوباره' });
+
+    await eventually(async () => expect(await reminders(manager)).toBe(1));
+    expect(await reminders(finance)).toBe(0);
+    const approve = await taskOf(manager);
+    expect(approve.name).toBe('تأیید مدیر');
+
+    await manager(`bpmTasks:complete?filterByTk=${approve.id}`, { approved: true });
+    await eventually(async () => expect(await reminders(finance)).toBe(1));
+    expect(await reminders(manager)).toBe(1);
+    expect((await taskOf(finance)).name).toBe('تأیید مالی');
+  } finally {
+    await api.call(`workflows:destroy?filterByTk=${workflow.id}`);
+  }
+});
+
+// The page of one process (STORY-097): the badges on the diagram are the engine's own numbers, and a click on a step
+// lists its open instances. Camunda 8 only: the model of Operaton has no diagram (no BPMN DI).
+test('the process page shows the instances at each step of the purchase request (STORY-097)', async ({
+  page,
+  playwright,
+  baseURL,
+}) => {
+  test.setTimeout(300 * 1000);
+  const api = await apiAs(playwright, baseURL as string);
+  const { engine } = await api.call('bpm:getSettings');
+  test.skip(engine !== 'camunda8', 'The diagram of the purchase request is drawn for Camunda 8');
+  let [bpmProcess] = await api.call(`bpmProcesses:list?${query({ builder: 'camunda', key: 'purchase_request' })}`);
+  bpmProcess ||= await api.call('bpmProcesses:create', { builder: 'camunda', key: 'purchase_request' });
+  for (const title of [`قفسه ${run}`, `کمد ${run}`]) {
+    await api.call(`${COLLECTION}:create`, { title, amount: 5000000, description: 'آزمون صفحه‌ی فرایند' });
+  }
+
+  // The numbers of the page are those of the engine's statistics, which Operate shows too.
+  const engineUrl = process.env.BPM_E2E_ENGINE_URL || 'http://localhost:18088';
+  const auth = `Basic ${Buffer.from(`nocobase:${process.env.BPM_ENGINE_PASSWORD || 'secret'}`).toString('base64')}`;
+  const diagramOf = () => api.call(`bpm:processDiagram?processId=${bpmProcess.id}`);
+  const current = (await diagramOf()).versions.find((v: { current: boolean }) => v.current);
+  const statistics = async (): Promise<{ elementId: string; active: number; incidents: number }[]> => {
+    const res = await api.request.post(`${engineUrl}/v2/process-definitions/${current.id}/statistics/element-instances`, {
+      headers: { Authorization: auth },
+      data: {},
+    });
+    expect(res.ok()).toBeTruthy();
+    return (await res.json()).items;
+  };
+  const approveOf = async () => (await statistics()).find((item) => item.elementId === 'approve')?.active ?? 0;
+  await eventually(async () => {
+    const [diagram, items] = await Promise.all([diagramOf(), statistics()]);
+    expect(items.find((item) => item.elementId === 'approve')?.active).toBeGreaterThanOrEqual(2);
+    for (const item of items.filter((i) => i.active || i.incidents)) {
+      expect(diagram.steps[item.elementId]).toMatchObject({ active: item.active, incidents: item.incidents });
+    }
+  });
+
+  // The page reads the engine as it opens, so its badge is the engine's number of that moment. Instances of other
+  // runs may still come or go meanwhile, so the two are read again until they agree.
+  await openAs(page, 'fa-IR', `/admin/settings/bpm/process?process=${bpmProcess.id}`);
+  const badge = page.locator('.djs-overlays[data-container-id="approve"] .bpm-badge-active');
+  await eventually(async () => {
+    const expected = await approveOf();
+    await page.reload();
+    await expect(badge).toHaveText(String(expected), { timeout: 10000 });
+  });
+  await expect(page.locator('.bjs-powered-by')).toBeVisible();
+  await page.locator('[data-element-id="approve"]').first().click();
+  await expect(page.getByText('نمونه‌های باز در «تأیید مدیر»')).toBeVisible();
+  const rows = page.locator('.ant-table-tbody tr.ant-table-row');
+  await expect(rows.first()).toContainText('تأیید مدیر');
+  await expect(rows.filter({ hasText: 'ثبت سفارش' })).toHaveCount(0);
   await api.request.dispose();
 });

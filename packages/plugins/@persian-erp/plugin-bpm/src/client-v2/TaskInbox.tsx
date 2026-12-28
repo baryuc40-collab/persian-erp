@@ -136,8 +136,8 @@ export function formatDate(value: string | number | Date, language: string, with
   ).format(date);
 }
 
-// Collection and field titles may be translation templates like {{t("Title")}}.
-const title = (text: string | null | undefined, t: Translate) => {
+// Collection, field and role titles may be translation templates like {{t("Title")}}.
+export const templateTitle = (text: string | null | undefined, t: Translate) => {
   const match = /^\{\{\s*t\(\s*["'](.+?)["']/.exec(text || '');
   return match ? t(match[1], { ns: 'client' }) : text || '';
 };
@@ -150,7 +150,7 @@ function fieldValue(field: TaskRecordField, t: Translate, language: string): Rea
   }
   if (typeof value === 'boolean') return value ? t('Yes') : t('No');
   const choice = field.options?.find((option) => option.value === value);
-  if (choice) return title(choice.label, t) || String(value);
+  if (choice) return templateTitle(choice.label, t) || String(value);
   if (Array.isArray(value)) return value.filter((v) => typeof v !== 'object').join('، ');
   if (typeof value === 'object') return '';
   return String(value);
@@ -253,7 +253,7 @@ function RecordInput({
         allowClear
         options={(field.options || []).map((option) => ({
           value: option.value as string,
-          label: title(option.label, t) || String(option.value),
+          label: templateTitle(option.label, t) || String(option.value),
         }))}
       />
     );
@@ -391,13 +391,13 @@ export function TaskPanel({
         </Descriptions>
         {task.record && shown.length > 0 && (
           <Descriptions
-            title={title(task.record.collectionTitle, t) || task.record.collection}
+            title={templateTitle(task.record.collectionTitle, t) || task.record.collection}
             column={1}
             size="small"
             bordered
           >
             {shown.map((field) => (
-              <Descriptions.Item key={field.name} label={title(field.title, t) || field.name}>
+              <Descriptions.Item key={field.name} label={templateTitle(field.title, t) || field.name}>
                 {fieldValue(field, t, i18n.language)}
               </Descriptions.Item>
             ))}
@@ -405,7 +405,7 @@ export function TaskPanel({
         )}
         <Form form={form} layout="vertical" requiredMark disabled={task.canComplete === false}>
           {task.fields.filter(editable).map((field) => {
-            const label = title(field.title, t) || field.name;
+            const label = templateTitle(field.title, t) || field.name;
             return (
               <Form.Item
                 key={`record.${field.name}`}
@@ -512,9 +512,12 @@ export function ScopeTabs({
   value,
   onChange,
   version = 0,
+  processKey,
 }: {
   api: TaskApi;
   value: TaskScope;
+  /** Only the tasks of this process (STORY-100). */
+  processKey?: string;
   onChange: (scope: TaskScope) => void;
   /** Read the counts again when it changes. */
   version?: number;
@@ -524,13 +527,13 @@ export function ScopeTabs({
   useEffect(() => {
     let live = true;
     api
-      .request({ url: 'bpmTasks:stats' })
+      .request({ url: 'bpmTasks:stats', params: processKey ? { processKey } : {} })
       .then((res) => live && setCounts(res.data?.data || null))
       .catch(() => live && setCounts(null));
     return () => {
       live = false;
     };
-  }, [api, version]);
+  }, [api, version, processKey]);
   const labels: Record<TaskScope, string> = {
     all: t('All tasks'),
     mine: t('Assigned to me'),
@@ -562,7 +565,7 @@ export function TaskCard({ task }: { task: TaskRow }) {
       <Space direction="vertical" size={4} style={{ width: '100%' }}>
         {task.record && (
           <Typography.Text>
-            {`${title(task.record.collectionTitle, t) || task.record.collection}: ${
+            {`${templateTitle(task.record.collectionTitle, t) || task.record.collection}: ${
               task.record.title ?? task.record.id
             }`}
           </Typography.Text>
@@ -581,7 +584,7 @@ export function TaskCard({ task }: { task: TaskRow }) {
 
 const PAGE_SIZE = 20;
 
-export function TaskInbox({ api }: { api: TaskApi }) {
+export function TaskInbox({ api, processKey }: { api: TaskApi; processKey?: string }) {
   const { t, i18n } = useTranslation([pkg.name, 'client']);
   const [tasks, setTasks] = useState<TaskRow[]>([]);
   const [total, setTotal] = useState(0);
@@ -595,7 +598,10 @@ export function TaskInbox({ api }: { api: TaskApi }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.request({ url: 'bpmTasks:list', params: { page, pageSize: PAGE_SIZE, scope } });
+      const res = await api.request({
+        url: 'bpmTasks:list',
+        params: { page, pageSize: PAGE_SIZE, scope, ...(processKey ? { processKey } : {}) },
+      });
       setTasks(res.data?.data || []);
       setTotal(res.data?.meta?.count ?? (res.data?.data || []).length);
       setError(null);
@@ -604,7 +610,7 @@ export function TaskInbox({ api }: { api: TaskApi }) {
     } finally {
       setLoading(false);
     }
-  }, [api, page, scope]);
+  }, [api, page, scope, processKey]);
 
   useEffect(() => {
     load();
@@ -623,6 +629,7 @@ export function TaskInbox({ api }: { api: TaskApi }) {
           api={api}
           value={scope}
           version={version}
+          processKey={processKey}
           onChange={(value) => {
             setScope(value);
             setPage(1);
@@ -660,7 +667,7 @@ export function TaskInbox({ api }: { api: TaskApi }) {
             title: t('Record'),
             render: (_, task) =>
               task.record
-                ? `${title(task.record.collectionTitle, t) || task.record.collection}: ${
+                ? `${templateTitle(task.record.collectionTitle, t) || task.record.collection}: ${
                     task.record.title ?? task.record.id
                   }`
                 : '',

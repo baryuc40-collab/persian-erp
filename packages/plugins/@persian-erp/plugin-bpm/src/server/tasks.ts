@@ -134,12 +134,14 @@ export class TaskInbox {
     );
   }
 
-  private query(user: CurrentUser, scope: TaskScope, now = new Date()): TaskQuery {
+  private query(user: CurrentUser, scope: TaskScope, now = new Date(), processKey?: string): TaskQuery {
     return {
       scope: scope === 'mine' ? 'mine' : scope === 'group' ? 'group' : 'any',
       assignee: user.userId,
       candidateGroups: user.roles,
       ...(scope === 'overdue' ? { dueBefore: now.toISOString() } : {}),
+      // A block of one process's inbox (STORY-100) keeps its tasks.
+      ...(processKey ? { processKey } : {}),
     };
   }
 
@@ -230,6 +232,7 @@ export class TaskInbox {
     const page = positive(params.page, 1);
     const pageSize = positive(params.pageSize, PAGE_SIZE, MAX_PAGE_SIZE);
     const scope: TaskScope = TASK_SCOPES.includes(params.scope) ? params.scope : 'all';
+    const processKey = typeof params.processKey === 'string' && params.processKey ? params.processKey : undefined;
     if (params.status === 'completed') {
       ctx.body = { rows: [], count: 0, page, pageSize, totalPage: 0 };
       return next();
@@ -237,7 +240,11 @@ export class TaskInbox {
     const { items, total } = await this.plugin.withEngine(
       ctx,
       'task.list',
-      (engine) => engine.searchUserTasks(this.query(user, scope), { offset: (page - 1) * pageSize, limit: pageSize }),
+      (engine) =>
+        engine.searchUserTasks(this.query(user, scope, new Date(), processKey), {
+          offset: (page - 1) * pageSize,
+          limit: pageSize,
+        }),
       {},
       { readOnly: true },
     );
@@ -252,12 +259,13 @@ export class TaskInbox {
   async stats(ctx: Context, next: Next) {
     const user = this.user(ctx);
     const now = new Date();
+    const { processKey } = ctx.action.params;
     const counts = await this.plugin.withEngine(
       ctx,
       'task.stats',
       async (engine) => {
         const [all, mine, group, overdue] = await Promise.all(
-          TASK_SCOPES.map((scope) => engine.countUserTasks(this.query(user, scope, now))),
+          TASK_SCOPES.map((scope) => engine.countUserTasks(this.query(user, scope, now, processKey))),
         );
         return { all, mine, group, overdue };
       },
