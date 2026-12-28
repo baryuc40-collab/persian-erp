@@ -12,11 +12,14 @@ import {
   Empty,
   Form,
   Input,
+  Modal,
   Popconfirm,
   Select,
   Space,
   Table,
+  Tag,
   TimePicker,
+  Tooltip,
   Typography,
 } from 'antd';
 import type { Dayjs } from 'dayjs';
@@ -46,6 +49,22 @@ export interface HolidayRow {
   date: string;
   title: string | null;
   calendarId: number | null;
+}
+
+export interface OfficialHolidayRow {
+  date: string;
+  jalali: string;
+  title: string;
+  kind: 'solar' | 'lunar';
+  /** A holiday of every calendar on that day is entered already, and is left as it is. */
+  entered: boolean;
+}
+
+export interface OfficialYearList {
+  year: number;
+  available: boolean;
+  source?: { title: string; url: string; checkedAt: string };
+  holidays: OfficialHolidayRow[];
 }
 
 // The days of the Iranian week, from Saturday, by their number in Date.getUTCDay.
@@ -94,6 +113,10 @@ export const WorkingCalendarPage = ({ api }: { api: CalendarApi }) => {
   const [holidaysLoading, setHolidaysLoading] = useState(true);
   const [adding, setAdding] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  // The official holidays of the year in the plugin (STORY-119), their preview and their loading.
+  const [official, setOfficial] = useState<OfficialYearList | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [importing, setImporting] = useState(false);
   const zones = useMemo(timeZones, []);
 
   const show = (row: CalendarRow | null) => {
@@ -142,9 +165,23 @@ export const WorkingCalendarPage = ({ api }: { api: CalendarApi }) => {
     }
   }, [api, year, ready, calendar?.id]);
 
+  const loadOfficial = useCallback(async () => {
+    setOfficial(null);
+    try {
+      const { data } = await api.request({ url: 'bpmHolidays:official', params: { year } });
+      setOfficial(data?.data || null);
+    } catch {
+      setOfficial({ year, available: false, holidays: [] });
+    }
+  }, [api, year]);
+
   useEffect(() => {
     loadCalendar();
   }, [loadCalendar]);
+
+  useEffect(() => {
+    loadOfficial();
+  }, [loadOfficial]);
 
   useEffect(() => {
     loadHolidays();
@@ -224,6 +261,28 @@ export const WorkingCalendarPage = ({ api }: { api: CalendarApi }) => {
     }
   };
 
+  const importOfficial = async () => {
+    setImporting(true);
+    try {
+      const { data } = await api.request({ url: 'bpmHolidays:importOfficial', method: 'post', data: { year } });
+      message.success(t('{{count}} official holidays were entered', { count: data?.data?.added ?? 0 }));
+      setPreviewing(false);
+      loadHolidays();
+      loadOfficial();
+    } catch (error) {
+      message.error(errorMessage(error));
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const officialReady = official?.year === year && official.available;
+  const officialButton = (
+    <Button onClick={() => setPreviewing(true)} disabled={!officialReady} loading={!official}>
+      {t('Load official holidays')}
+    </Button>
+  );
+
   const thisYear = thisJalaliYear();
   const years = [...new Set([thisYear - 1, thisYear, thisYear + 1, thisYear + 2, year])].sort((a, b) => a - b);
 
@@ -296,7 +355,67 @@ export const WorkingCalendarPage = ({ api }: { api: CalendarApi }) => {
           <Button onClick={addHoliday} loading={adding}>
             {t('Add holiday')}
           </Button>
+          {officialReady || !official ? (
+            officialButton
+          ) : (
+            <Tooltip
+              title={t('The official holidays of {{year}} are not ready yet', { year: formatYear(year, i18n.language) })}
+            >
+              {/* A disabled button gives the tooltip no mouse events; the span does. */}
+              <span>{officialButton}</span>
+            </Tooltip>
+          )}
         </Form>
+        {official?.year === year && !official.available && (
+          <Typography.Paragraph type="secondary">
+            {t('The official holidays of {{year}} are not ready yet', { year: formatYear(year, i18n.language) })}
+          </Typography.Paragraph>
+        )}
+        <Modal
+          open={previewing && officialReady}
+          title={t('Official holidays of {{year}}', { year: formatYear(year, i18n.language) })}
+          okText={t('Enter these holidays')}
+          cancelText={t('Cancel')}
+          confirmLoading={importing}
+          onOk={importOfficial}
+          onCancel={() => setPreviewing(false)}
+          width={720}
+        >
+          {official?.source && (
+            <Typography.Paragraph>
+              {t('Source')}:{' '}
+              <Typography.Link href={official.source.url} target="_blank" rel="noopener noreferrer">
+                {official.source.title}
+              </Typography.Link>{' '}
+              ({t('reviewed on {{date}}', { date: formatDay(official.source.checkedAt, i18n.language) })})
+            </Typography.Paragraph>
+          )}
+          <Table<OfficialHolidayRow>
+            rowKey="date"
+            size="small"
+            pagination={false}
+            dataSource={official?.holidays || []}
+            columns={[
+              { key: 'date', title: t('Date'), render: (_, row) => formatDay(row.date, i18n.language) },
+              { key: 'title', title: t('Title'), render: (_, row) => row.title },
+              {
+                key: 'kind',
+                title: t('Calendar'),
+                render: (_, row) => (row.kind === 'lunar' ? t('Lunar') : t('Solar')),
+              },
+              {
+                key: 'entered',
+                title: '',
+                render: (_, row) => (row.entered ? <Tag>{t('Entered already')}</Tag> : null),
+              },
+            ]}
+          />
+          <Typography.Paragraph type="secondary" style={{ marginBlockStart: 12, marginBlockEnd: 0 }}>
+            {t(
+              'Lunar holidays are those of the approved calendar and may move by a day if the moon is seen otherwise; such a day can be changed here afterwards. Days entered already are left as they are.',
+            )}
+          </Typography.Paragraph>
+        </Modal>
         <Table<HolidayRow>
           rowKey="id"
           size="middle"

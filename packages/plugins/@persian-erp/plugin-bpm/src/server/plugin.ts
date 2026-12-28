@@ -18,6 +18,7 @@ import bpmSettingsCollection from './bpm-settings-collection';
 import { DEFAULT_WEEK, isDateOnly, parseDuration, parseTimeOfDay, timeZoneName } from './calendar';
 import { Camunda8Engine } from './camunda8';
 import { BpmDeadlines, CALENDARS_COLLECTION, HOLIDAYS_COLLECTION } from './deadlines';
+import { BpmOfficialHolidays } from './official-holidays';
 import { BpmDesigner, DEPLOY_SNIPPET, DESIGNS_COLLECTION } from './designer';
 import { BpmEngine, BpmEngineError, EngineKind, ENGINES } from './engine';
 import { BpmEvents, EventFields, EVENTS_COLLECTION, TrackOptions } from './events';
@@ -150,6 +151,9 @@ export class PluginBpmServer extends Plugin {
 
   /** The deadlines of tasks on the working calendars and holidays, bpmCalendars and bpmHolidays (STORY-102). */
   deadlines = new BpmDeadlines(this);
+
+  /** The official holidays of each year, entered in bpmHolidays with one button (STORY-119). */
+  officialHolidays = new BpmOfficialHolidays(this);
 
   /** The task inbox, and the counter of its tasks in the task center of plugin-workflow (STORY-082, STORY-101). */
   inbox = new TaskInbox(this);
@@ -360,6 +364,9 @@ export class PluginBpmServer extends Plugin {
       [`${OUTBOX_COLLECTION}:resend`]: (ctx: Context, next: Next) => this.outboxAction(ctx, next, 'resend'),
       [`${OUTBOX_COLLECTION}:discard`]: (ctx: Context, next: Next) => this.outboxAction(ctx, next, 'discard'),
       [`${INSTANCES_COLLECTION}:refresh`]: (ctx: Context, next: Next) => this.refreshInstanceAction(ctx, next),
+      [`${HOLIDAYS_COLLECTION}:official`]: (ctx: Context, next: Next) => this.officialHolidays.previewAction(ctx, next),
+      [`${HOLIDAYS_COLLECTION}:importOfficial`]: (ctx: Context, next: Next) =>
+        this.officialHolidays.importAction(ctx, next),
       [`${DESIGNS_COLLECTION}:validate`]: (ctx: Context, next: Next) => this.designer.validateAction(ctx, next),
       [`${DESIGNS_COLLECTION}:deploy`]: (ctx: Context, next: Next) => this.designer.deployAction(ctx, next),
       ...Object.fromEntries(
