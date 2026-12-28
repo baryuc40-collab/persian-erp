@@ -16,6 +16,18 @@
       <bpmn:messageEventDefinition messageRef="msgCancel" />
     </bpmn:boundaryEvent>
     <bpmn:sequenceFlow id="cancelFlow1" sourceRef="cancelBoundary1" targetRef="cancel" />
+    <bpmn:boundaryEvent id="remindBoundary1" name="دو روز بی‌تصمیم" cancelActivity="false" attachedToRef="approve">
+      <bpmn:timerEventDefinition><bpmn:timeDuration xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">=if is defined(reminderAfter) and reminderAfter != null then reminderAfter else "P2D"</bpmn:timeDuration></bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="remindFlow1" sourceRef="remindBoundary1" targetRef="remind1" />
+    <bpmn:serviceTask id="remind1" name="یادآوری به تأییدکننده">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="purchase-remind" retries="3" />
+        <zeebe:ioMapping><zeebe:input source="=&quot;approve&quot;" target="reminderFor" /></zeebe:ioMapping>
+      </bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="remindDone1" sourceRef="remind1" targetRef="reminded1" />
+    <bpmn:endEvent id="reminded1" name="یادآوری فرستاده شد" />
     <bpmn:sequenceFlow id="f2" sourceRef="approve" targetRef="gw" />
     <bpmn:exclusiveGateway id="gw" name="تأیید شد؟" />
     <bpmn:sequenceFlow id="yes" name="بله" sourceRef="gw" targetRef="gwFinance"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">=approved = true</bpmn:conditionExpression></bpmn:sequenceFlow>
@@ -35,6 +47,18 @@
       <bpmn:messageEventDefinition messageRef="msgCancel" />
     </bpmn:boundaryEvent>
     <bpmn:sequenceFlow id="cancelFlow2" sourceRef="cancelBoundary2" targetRef="cancel" />
+    <bpmn:boundaryEvent id="remindBoundary2" name="دو روز بی‌تصمیم" cancelActivity="false" attachedToRef="approveFinance">
+      <bpmn:timerEventDefinition><bpmn:timeDuration xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">=if is defined(reminderAfter) and reminderAfter != null then reminderAfter else "P2D"</bpmn:timeDuration></bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="remindFlow2" sourceRef="remindBoundary2" targetRef="remind2" />
+    <bpmn:serviceTask id="remind2" name="یادآوری به تأییدکننده">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="purchase-remind" retries="3" />
+        <zeebe:ioMapping><zeebe:input source="=&quot;approveFinance&quot;" target="reminderFor" /></zeebe:ioMapping>
+      </bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="remindDone2" sourceRef="remind2" targetRef="reminded2" />
+    <bpmn:endEvent id="reminded2" name="یادآوری فرستاده شد" />
     <bpmn:sequenceFlow id="f5" sourceRef="approveFinance" targetRef="gwFinanceDecision" />
     <bpmn:exclusiveGateway id="gwFinanceDecision" name="تأیید شد؟" />
     <bpmn:sequenceFlow id="yes2" name="بله" sourceRef="gwFinanceDecision" targetRef="order"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">=approved = true</bpmn:conditionExpression></bpmn:sequenceFlow>
@@ -42,8 +66,31 @@
     <bpmn:serviceTask id="order" name="ثبت سفارش">
       <bpmn:extensionElements><zeebe:taskDefinition type="place-order" retries="3" /></bpmn:extensionElements>
     </bpmn:serviceTask>
-    <bpmn:sequenceFlow id="f3" sourceRef="order" targetRef="done" />
-    <bpmn:endEvent id="done" name="سفارش داده شد" />
+    <bpmn:sequenceFlow id="f3" sourceRef="order" targetRef="receive" />
+    <bpmn:userTask id="receive" name="تأیید تحویل کالا">
+      <bpmn:extensionElements>
+        <zeebe:userTask />
+        <zeebe:formDefinition formId="purchase-receive" />
+        <zeebe:assignmentDefinition candidateGroups="purchase_storekeeper" />
+      </bpmn:extensionElements>
+    </bpmn:userTask>
+    <bpmn:sequenceFlow id="f7" sourceRef="receive" targetRef="gwReceive" />
+    <bpmn:exclusiveGateway id="gwReceive" name="کامل و سالم؟" default="notReceived" />
+    <bpmn:sequenceFlow id="isReceived" name="بله" sourceRef="gwReceive" targetRef="markReceived"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">=received = true</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="notReceived" name="خیر" sourceRef="gwReceive" targetRef="followup" />
+    <bpmn:userTask id="followup" name="پیگیری مغایرت با تأمین‌کننده">
+      <bpmn:extensionElements>
+        <zeebe:userTask />
+        <zeebe:formDefinition formId="purchase-followup" />
+        <zeebe:assignmentDefinition candidateGroups="purchase_manager" />
+      </bpmn:extensionElements>
+    </bpmn:userTask>
+    <bpmn:sequenceFlow id="f8" sourceRef="followup" targetRef="receive" />
+    <bpmn:serviceTask id="markReceived" name="ثبت تحویل">
+      <bpmn:extensionElements><zeebe:taskDefinition type="purchase-received" retries="3" /></bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:sequenceFlow id="f9" sourceRef="markReceived" targetRef="done" />
+    <bpmn:endEvent id="done" name="کالا تحویل شد" />
     <bpmn:serviceTask id="reject" name="ثبت رد">
       <bpmn:extensionElements><zeebe:taskDefinition type="reject-request" retries="3" /></bpmn:extensionElements>
     </bpmn:serviceTask>
@@ -65,7 +112,17 @@
     <bpmndi:BPMNShape id="cancelBoundary2_di" bpmnElement="cancelBoundary2"><dc:Bounds x="652" y="220" width="36" height="36" /></bpmndi:BPMNShape>
     <bpmndi:BPMNShape id="gwFinanceDecision_di" bpmnElement="gwFinanceDecision" isMarkerVisible="true"><dc:Bounds x="780" y="173" width="50" height="50" /></bpmndi:BPMNShape>
     <bpmndi:BPMNShape id="order_di" bpmnElement="order"><dc:Bounds x="900" y="80" width="100" height="80" /></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="done_di" bpmnElement="done"><dc:Bounds x="1062" y="102" width="36" height="36" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="receive_di" bpmnElement="receive"><dc:Bounds x="1060" y="80" width="100" height="80" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gwReceive_di" bpmnElement="gwReceive" isMarkerVisible="true"><dc:Bounds x="1220" y="95" width="50" height="50" /><bpmndi:BPMNLabel><dc:Bounds x="1212" y="74" width="66" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="followup_di" bpmnElement="followup"><dc:Bounds x="1195" y="210" width="100" height="80" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="markReceived_di" bpmnElement="markReceived"><dc:Bounds x="1330" y="80" width="100" height="80" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="done_di" bpmnElement="done"><dc:Bounds x="1492" y="102" width="36" height="36" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="remindBoundary1_di" bpmnElement="remindBoundary1"><dc:Bounds x="272" y="140" width="36" height="36" /><bpmndi:BPMNLabel><dc:Bounds x="311" y="128" width="76" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="remind1_di" bpmnElement="remind1"><dc:Bounds x="240" y="20" width="100" height="80" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="reminded1_di" bpmnElement="reminded1"><dc:Bounds x="382" y="42" width="36" height="36" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="remindBoundary2_di" bpmnElement="remindBoundary2"><dc:Bounds x="652" y="140" width="36" height="36" /><bpmndi:BPMNLabel><dc:Bounds x="691" y="128" width="76" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="remind2_di" bpmnElement="remind2"><dc:Bounds x="620" y="20" width="100" height="80" /></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="reminded2_di" bpmnElement="reminded2"><dc:Bounds x="762" y="42" width="36" height="36" /></bpmndi:BPMNShape>
     <bpmndi:BPMNShape id="reject_di" bpmnElement="reject"><dc:Bounds x="700" y="290" width="100" height="80" /></bpmndi:BPMNShape>
     <bpmndi:BPMNShape id="rejected_di" bpmnElement="rejected"><dc:Bounds x="862" y="312" width="36" height="36" /></bpmndi:BPMNShape>
     <bpmndi:BPMNShape id="cancel_di" bpmnElement="cancel"><dc:Bounds x="670" y="420" width="100" height="80" /></bpmndi:BPMNShape>
@@ -79,7 +136,16 @@
     <bpmndi:BPMNEdge id="f5_di" bpmnElement="f5"><di:waypoint x="720" y="198" /><di:waypoint x="780" y="198" /></bpmndi:BPMNEdge>
     <bpmndi:BPMNEdge id="yes2_di" bpmnElement="yes2"><di:waypoint x="805" y="173" /><di:waypoint x="805" y="120" /><di:waypoint x="900" y="120" /></bpmndi:BPMNEdge>
     <bpmndi:BPMNEdge id="no2_di" bpmnElement="no2"><di:waypoint x="805" y="223" /><di:waypoint x="805" y="330" /><di:waypoint x="800" y="330" /></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="f3_di" bpmnElement="f3"><di:waypoint x="1000" y="120" /><di:waypoint x="1062" y="120" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f3_di" bpmnElement="f3"><di:waypoint x="1000" y="120" /><di:waypoint x="1060" y="120" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f7_di" bpmnElement="f7"><di:waypoint x="1160" y="120" /><di:waypoint x="1220" y="120" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="isReceived_di" bpmnElement="isReceived"><di:waypoint x="1270" y="120" /><di:waypoint x="1330" y="120" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="notReceived_di" bpmnElement="notReceived"><di:waypoint x="1245" y="145" /><di:waypoint x="1245" y="210" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f8_di" bpmnElement="f8"><di:waypoint x="1195" y="250" /><di:waypoint x="1110" y="250" /><di:waypoint x="1110" y="160" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f9_di" bpmnElement="f9"><di:waypoint x="1430" y="120" /><di:waypoint x="1492" y="120" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="remindFlow1_di" bpmnElement="remindFlow1"><di:waypoint x="290" y="140" /><di:waypoint x="290" y="100" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="remindDone1_di" bpmnElement="remindDone1"><di:waypoint x="340" y="60" /><di:waypoint x="382" y="60" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="remindFlow2_di" bpmnElement="remindFlow2"><di:waypoint x="670" y="140" /><di:waypoint x="670" y="100" /></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="remindDone2_di" bpmnElement="remindDone2"><di:waypoint x="720" y="60" /><di:waypoint x="762" y="60" /></bpmndi:BPMNEdge>
     <bpmndi:BPMNEdge id="f4_di" bpmnElement="f4"><di:waypoint x="800" y="330" /><di:waypoint x="862" y="330" /></bpmndi:BPMNEdge>
     <bpmndi:BPMNEdge id="cancelFlow1_di" bpmnElement="cancelFlow1"><di:waypoint x="290" y="256" /><di:waypoint x="290" y="460" /><di:waypoint x="670" y="460" /></bpmndi:BPMNEdge>
     <bpmndi:BPMNEdge id="cancelFlow2_di" bpmnElement="cancelFlow2"><di:waypoint x="670" y="256" /><di:waypoint x="670" y="420" /></bpmndi:BPMNEdge>

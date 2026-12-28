@@ -1,12 +1,17 @@
 import type { Context, Next } from '@nocobase/actions';
 import { Plugin } from '@nocobase/server';
 import { randomUUID, timingSafeEqual } from 'crypto';
+import type { Transaction } from 'sequelize';
 import bpmAlertRulesCollection from './bpm-alert-rules-collection';
 import bpmAlertsCollection from './bpm-alerts-collection';
 import bpmCalendarsCollection from './bpm-calendars-collection';
 import bpmEventsCollection from './bpm-events-collection';
+import bpmHistoryCollection from './bpm-history-collection';
 import bpmHolidaysCollection from './bpm-holidays-collection';
 import bpmInstancesCollection from './bpm-instances-collection';
+import bpmDesignsCollection from './bpm-designs-collection';
+import bpmLeasesCollection from './bpm-leases-collection';
+import bpmModelsCollection from './bpm-models-collection';
 import bpmMigrationsCollection from './bpm-migrations-collection';
 import bpmOutboxCollection from './bpm-outbox-collection';
 import bpmProcessesCollection from './bpm-processes-collection';
@@ -14,13 +19,31 @@ import bpmSettingsCollection from './bpm-settings-collection';
 import { DEFAULT_WEEK, isDateOnly, parseDuration, parseTimeOfDay, timeZoneName } from './calendar';
 import { Camunda8Engine } from './camunda8';
 import { BpmDeadlines, CALENDARS_COLLECTION, HOLIDAYS_COLLECTION } from './deadlines';
+import { BpmDesigner, DEPLOY_SNIPPET, DESIGNS_COLLECTION } from './designer';
 import { BpmEngine, BpmEngineError, EngineKind, ENGINES } from './engine';
 import { BpmEvents, EventFields, EVENTS_COLLECTION, TrackOptions } from './events';
 import { EngineSettings } from './http';
+import { BpmInstances, HISTORY_COLLECTION, INSTANCES_SNIPPET, MANAGER_ACTIONS } from './instances';
+import { BpmLeases, LEASES_COLLECTION } from './leases';
+import { BpmMenu } from './menu';
 import { MESSAGE_INSTRUCTION, SendMessageInstruction } from './message-instruction';
+import {
+  BpmModels,
+  isDeployable,
+  isFormName,
+  isModelName,
+  MAX_MODEL_BYTES,
+  ModelFile,
+  MODELS_COLLECTION,
+} from './models';
+import { BpmModuleProcesses } from './module-processes';
 import { ALERT_RULES_COLLECTION, ALERTS_COLLECTION, BpmMonitor } from './monitor';
 import { OperatonEngine } from './operaton';
 import { BpmOutbox, OUTBOX_COLLECTION } from './outbox';
+import { BpmMenus } from './menus';
+import { BpmRequests, REQUESTS_RESOURCE } from './requests';
+import { BpmProcessStats } from './processes';
+import { BpmProcessPage } from './process-page';
 import { BpmRegistry, BUILDERS, INSTANCES_COLLECTION, PROCESSES_COLLECTION } from './registry';
 import { SERVICE_TASK_TRIGGER, ServiceTaskTrigger } from './service-task-trigger';
 import { START_INSTRUCTION, StartProcessInstruction } from './start-instruction';
@@ -33,32 +56,61 @@ export const BPM_RESOURCE = 'bpm';
 export const BPM_SNIPPET = 'pm.bpm';
 const NAMESPACE = '@persian-erp/plugin-bpm';
 const SETTINGS_ID = 1;
-const MAX_MODEL_BYTES = 2 * 1024 * 1024;
+// The actions of the resource bpm for administrators; bpm:deploy needs the snippet pm.bpm.deploy (STORY-103) and
+// bpm:metrics a key of its own.
+const BPM_ACTIONS = [
+  'getSettings',
+  'saveSettings',
+  'test',
+  'processes',
+  'monitor',
+  'failures',
+  'retryIncident',
+  'connectMenu',
+];
 // The connection log and the outbox can be read, never changed through the API; outbox rows only by «send again» and
 // «put aside».
 const READ_ACTIONS = ['list', 'get', 'count', 'export'];
 const API_ACTIONS: Record<string, string[]> = {
   [EVENTS_COLLECTION]: READ_ACTIONS,
   [OUTBOX_COLLECTION]: [...READ_ACTIONS, 'resend', 'discard'],
-  // Kept by the plugin from the engine and the executions; «read again» compares one with its source now.
-  [INSTANCES_COLLECTION]: [...READ_ACTIONS, 'refresh'],
+  // Kept by the plugin from the engine and the executions; «read again» compares one with its source now. The page
+  // of one instance and the work of a process manager on it (STORY-098) are behind the snippet «manage instances».
+  [INSTANCES_COLLECTION]: [...READ_ACTIONS, 'refresh', ...MANAGER_ACTIONS],
+  // Written by the inbox and the work of a process manager (STORY-098).
+  [HISTORY_COLLECTION]: READ_ACTIONS,
   // Opened and resolved by the monitor (STORY-099).
   [ALERTS_COLLECTION]: READ_ACTIONS,
   // One rule for each kind of alert, made by the plugin; an administrator changes them.
   [ALERT_RULES_COLLECTION]: [...READ_ACTIONS, 'update'],
+  // Drafts of the process designer (STORY-103); «deploy» needs the snippet pm.bpm.deploy.
+  [DESIGNS_COLLECTION]: [...READ_ACTIONS, 'create', 'update', 'destroy', 'validate', 'deploy'],
+  // Taken and renewed by the app instances of a cluster.
+  [LEASES_COLLECTION]: READ_ACTIONS,
+  // The files of each deployment, kept by the plugin (STORY-106).
+  [MODELS_COLLECTION]: READ_ACTIONS,
   // Made by «move to another version» (STORY-105) and completed from the engine's batch.
   [MIGRATIONS_COLLECTION]: READ_ACTIONS,
 };
+// Of these, the snippet pm.bpm leaves out what needs another one.
+const DEPLOY_ACTIONS: Record<string, string[]> = { [DESIGNS_COLLECTION]: ['deploy'] };
 const READ_ONLY_MESSAGES: Record<string, string> = {
   [EVENTS_COLLECTION]: 'The connection log is read-only',
   [OUTBOX_COLLECTION]: 'An outbox item can only be sent again or put aside',
   [INSTANCES_COLLECTION]: 'The process instances are kept by the plugin and are read-only',
+  [HISTORY_COLLECTION]: 'The history of an instance is kept by the plugin and is read-only',
   [ALERTS_COLLECTION]: 'The alerts are kept by the monitor and are read-only',
   [ALERT_RULES_COLLECTION]: 'There is one alert rule for each kind; a rule can only be changed',
+  [DESIGNS_COLLECTION]: 'A process model is saved, checked and deployed in the process designer',
+  [LEASES_COLLECTION]: 'The leases of the timed work are kept by the plugin and are read-only',
+  [MODELS_COLLECTION]: 'The deployed models are kept by the plugin and are read-only',
   [MIGRATIONS_COLLECTION]: 'The migrations are kept by the plugin and are read-only',
 };
 // «Try again» of an incident gives the service task this many tries at most.
 const MAX_RETRIES = 10;
+// The lease of the nightly work in a cluster: longer than the night's run, shorter than a day.
+const NIGHTLY_LEASE = 'nightly';
+const NIGHTLY_LEASE_MS = 12 * 60 * 60 * 1000;
 
 export interface BpmConnection extends EngineSettings {
   engine: EngineKind;
@@ -66,16 +118,6 @@ export interface BpmConnection extends EngineSettings {
 
 const engineOf = (value: unknown): EngineKind | null =>
   ENGINES.includes(value as EngineKind) ? (value as EngineKind) : null;
-
-/** A Camunda form (form-js schema): a JSON object with a list of components. */
-function isFormSchema(text: string) {
-  try {
-    const schema = JSON.parse(text);
-    return !!schema && typeof schema === 'object' && Array.isArray(schema.components);
-  } catch {
-    return false;
-  }
-}
 
 export class PluginBpmServer extends Plugin {
   /** Builds the engine of the saved settings; another adapter can take its place in tests. */
@@ -91,6 +133,9 @@ export class PluginBpmServer extends Plugin {
   private current: { key: string; build: PluginBpmServer['createEngine']; engine: BpmEngine } | null = null;
 
   /** Runs the service tasks of the engine (STORY-081); off with BPM_WORKER=off. */
+  /** Which app instance of a cluster runs the timed work: the look for changes, the monitoring, the nightly cleanup. */
+  leases = new BpmLeases(this);
+
   worker = new ServiceTaskWorker(this, { interval: Number(process.env.BPM_WORKER_INTERVAL) || undefined });
 
   /** The connection log bpmEvents (STORY-093). */
@@ -114,6 +159,39 @@ export class PluginBpmServer extends Plugin {
   /** The deadlines of tasks on the working calendars and holidays, bpmCalendars and bpmHolidays (STORY-102). */
   deadlines = new BpmDeadlines(this);
 
+  /** The BPMN models of the process designer, bpmDesigns, and their deployment (STORY-103). */
+  designer = new BpmDesigner(this);
+
+  /** «Start a process», «My requests» and the process status of a record (STORY-100). */
+  requests = new BpmRequests(this);
+
+  /** The wizard «Connect to a menu» (STORY-100). */
+  menus = new BpmMenus(this);
+
+  /** The page of one instance and the work of a process manager on it, with bpmHistory (STORY-098). */
+  instances = new BpmInstances(this);
+
+  /** The model and form files deployed from this install, bpmModels (STORY-106). */
+  models = new BpmModels(this);
+
+  /** The processes of ERP modules, for plugin-modules to export, import, upgrade and remove (STORY-106). */
+  moduleProcesses = new BpmModuleProcesses(this);
+
+  /** The page of one process: its diagram with the numbers of each step, and its open instances (STORY-097). */
+  processPage = new BpmProcessPage(this);
+
+  /** The «Processes» menu, made on install, and the counts of its process management page (STORY-096). */
+  menu = new BpmMenu(this);
+  processStats = new BpmProcessStats(this);
+
+  async install() {
+    try {
+      await this.menu.ensure();
+    } catch (error) {
+      this.app.logger.warn(`bpm: the processes menu could not be made: ${(error as Error).message}`, { module: 'bpm' });
+    }
+  }
+
   async beforeLoad() {
     this.db.collection(bpmSettingsCollection);
     this.db.collection(bpmEventsCollection);
@@ -122,21 +200,51 @@ export class PluginBpmServer extends Plugin {
     this.db.collection(bpmHolidaysCollection);
     this.db.collection(bpmProcessesCollection);
     this.db.collection(bpmInstancesCollection);
+    this.db.collection(bpmHistoryCollection);
     this.db.collection(bpmAlertRulesCollection);
     this.db.collection(bpmAlertsCollection);
+    this.db.collection(bpmLeasesCollection);
+    this.db.collection(bpmModelsCollection);
+    this.db.collection(bpmDesignsCollection);
     this.db.collection(bpmMigrationsCollection);
     this.app.acl.registerSnippet({
       name: BPM_SNIPPET,
       actions: [
-        `${BPM_RESOURCE}:*`,
+        ...BPM_ACTIONS.map((action) => `${BPM_RESOURCE}:${action}`),
         `${PROCESSES_COLLECTION}:*`,
         `${CALENDARS_COLLECTION}:*`,
         `${HOLIDAYS_COLLECTION}:*`,
-        ...Object.entries(API_ACTIONS).flatMap(([name, actions]) => actions.map((action) => `${name}:${action}`)),
+        ...Object.entries(API_ACTIONS).flatMap(([name, actions]) =>
+          actions
+            .filter((action) => !DEPLOY_ACTIONS[name]?.includes(action))
+            .filter((action) => !(name === INSTANCES_COLLECTION && MANAGER_ACTIONS.includes(action)))
+            .map((action) => `${name}:${action}`),
+        ),
+      ],
+    });
+    // «Deploy processes»: a model or a file goes to the engine only with it (STORY-103). Roles with pm.* have it.
+    this.app.acl.registerSnippet({
+      name: DEPLOY_SNIPPET,
+      actions: [
+        `${BPM_RESOURCE}:deploy`,
+        ...Object.entries(DEPLOY_ACTIONS).flatMap(([name, actions]) => actions.map((action) => `${name}:${action}`)),
+      ],
+    });
+    // «Manage instances» (STORY-098): the page of one instance, with its history and connection log, and the work of a
+    // process manager. A role without it gets 403 from these actions, also with the snippet above.
+    this.app.acl.registerSnippet({
+      name: INSTANCES_SNIPPET,
+      actions: [
+        ...MANAGER_ACTIONS.map((action) => `${INSTANCES_COLLECTION}:${action}`),
+        ...READ_ACTIONS.map((action) => `${INSTANCES_COLLECTION}:${action}`),
+        ...READ_ACTIONS.map((action) => `${HISTORY_COLLECTION}:${action}`),
+        ...READ_ACTIONS.map((action) => `${EVENTS_COLLECTION}:${action}`),
       ],
     });
     // Open to every signed-in user; the actions return and accept only the user's own tasks (STORY-082).
     this.app.acl.allow(TASKS_RESOURCE, ['list', 'get', 'complete'], 'loggedIn');
+    // The same for the requests: each action checks the start roles of the process or who may see the instance.
+    this.app.acl.allow(REQUESTS_RESOURCE, ['catalog', 'start', 'mine', 'status'], 'loggedIn');
     // For Prometheus, with the key of BPM_METRICS_KEY instead of a user; off while it is not set.
     this.app.acl.allow(BPM_RESOURCE, 'metrics', 'public');
     // A user whose roles may not read bpmInstances still reads the instances they started (STORY-095).
@@ -232,14 +340,33 @@ export class PluginBpmServer extends Plugin {
           await this.checkHoliday(ctx);
         }
         if (resourceName === ALERT_RULES_COLLECTION && actionName === 'update') this.checkAlertRule(ctx);
+        if (resourceName === DESIGNS_COLLECTION && ['create', 'update'].includes(actionName)) {
+          await this.designer.checkModel(ctx);
+        }
         await next();
       },
       { tag: 'bpm-read-only', before: 'acl' },
+    );
+    // `bpmProcesses:list?stats=true`: each process with the counts of the process management page (STORY-096).
+    this.app.resourceManager.use(
+      async (ctx: Context, next: Next) => {
+        await next();
+        const { resourceName, actionName, params } = ctx.action || {};
+        if (resourceName !== PROCESSES_COLLECTION || actionName !== 'list') return;
+        if (![true, 'true', '1', 1].includes(params?.stats)) return;
+        await this.addProcessStats(ctx);
+      },
+      { tag: 'bpm-process-stats', after: 'acl' },
     );
     this.app.resourceManager.registerActionHandlers({
       [`${OUTBOX_COLLECTION}:resend`]: (ctx: Context, next: Next) => this.outboxAction(ctx, next, 'resend'),
       [`${OUTBOX_COLLECTION}:discard`]: (ctx: Context, next: Next) => this.outboxAction(ctx, next, 'discard'),
       [`${INSTANCES_COLLECTION}:refresh`]: (ctx: Context, next: Next) => this.refreshInstanceAction(ctx, next),
+      [`${DESIGNS_COLLECTION}:validate`]: (ctx: Context, next: Next) => this.designer.validateAction(ctx, next),
+      [`${DESIGNS_COLLECTION}:deploy`]: (ctx: Context, next: Next) => this.designer.deployAction(ctx, next),
+      ...Object.fromEntries(
+        Object.entries(this.instances.actions).map(([name, action]) => [`${INSTANCES_COLLECTION}:${name}`, action]),
+      ),
     });
 
     // Not a collection, so the resource is defined here with its actions.
@@ -255,6 +382,12 @@ export class PluginBpmServer extends Plugin {
         failures: (ctx: Context, next: Next) => this.failuresAction(ctx, next),
         retryIncident: (ctx: Context, next: Next) => this.retryIncidentAction(ctx, next),
         metrics: (ctx: Context, next: Next) => this.metricsAction(ctx, next),
+        processDiagram: (ctx: Context, next: Next) => this.processDiagramAction(ctx, next),
+        processInstances: (ctx: Context, next: Next) => this.processInstancesAction(ctx, next),
+        connectMenu: async (ctx: Context, next: Next) => {
+          ctx.body = await this.menus.connect(ctx, ctx.action.params.values || {});
+          await next();
+        },
         versions: (ctx: Context, next: Next) => this.versionsAction(ctx, next),
         stopVersion: (ctx: Context, next: Next) => this.stopVersionAction(ctx, next),
         migrationPlan: (ctx: Context, next: Next) => this.migrationAction(ctx, next, 'plan'),
@@ -263,6 +396,7 @@ export class PluginBpmServer extends Plugin {
       },
     });
     this.app.resourceManager.define({ name: TASKS_RESOURCE, actions: new TaskInbox(this).actions });
+    this.app.resourceManager.define({ name: REQUESTS_RESOURCE, actions: this.requests.actions });
   }
 
   /**
@@ -344,6 +478,16 @@ export class PluginBpmServer extends Plugin {
     }
   }
 
+  /**
+   * The nightly work, by one app instance of a cluster: the first one whose timer fires takes the lease for half a day
+   * and keeps it, so the others skip this night. Returns whether this instance ran it.
+   */
+  async nightly(now = new Date()) {
+    if (!(await this.leases.hold(NIGHTLY_LEASE, NIGHTLY_LEASE_MS))) return false;
+    await this.cleanup(now);
+    return true;
+  }
+
   /** Every night: the old rows of the connection log and the outbox, and the check of the open instances. */
   async cleanup(now = new Date()) {
     await this.events.cleanup(now);
@@ -387,7 +531,12 @@ export class PluginBpmServer extends Plugin {
     values.key = key;
     // Stopped versions change only through «stop» and «let start again», which log who did it (STORY-105).
     delete values.stoppedVersions;
-    if (values.deadlines !== undefined && values.deadlines !== null) values.deadlines = this.checkDeadlines(ctx, values);
+    if (typeof values.collection === 'string') values.collection = values.collection.trim() || null;
+    if (values.collection && !this.db.getCollection(values.collection as string)) {
+      ctx.throw(400, this.tr(ctx, 'There is no collection {{collection}}', { collection: String(values.collection) }));
+    }
+    if (values.deadlines !== undefined && values.deadlines !== null)
+      values.deadlines = this.checkDeadlines(ctx, values);
     ctx.action.params.values = values;
   }
 
@@ -492,6 +641,62 @@ export class PluginBpmServer extends Plugin {
       values[name] = [...new Set((value as string[]).map((item) => item.trim()))];
     }
     ctx.action.params.values = values;
+  }
+
+  private async addProcessStats(ctx: Context) {
+    const body = ctx.body as { rows?: unknown[] } | unknown[] | null;
+    const rows = (Array.isArray(body) ? body : body?.rows) as { get(name: string): any; toJSON?(): object }[];
+    if (!Array.isArray(rows) || !rows.length) return;
+    const { stats } = await this.processStats.compute(rows, new Date(), (error) =>
+      error instanceof BpmEngineError
+        ? this.tr(ctx, error.message, error.values)
+        : (error as Error)?.message || String(error),
+    );
+    const withStats = rows.map((row) => ({
+      ...(typeof row.toJSON === 'function' ? row.toJSON() : row),
+      stats: stats.get(String(row.get('id'))) ?? null,
+    }));
+    if (Array.isArray(body)) ctx.body = withStats;
+    else ctx.body = { ...body, rows: withStats };
+  }
+
+  /** An action whose errors of the plugin are answered in the user's language, with their status or 400. */
+  private async answer(ctx: Context, next: Next, run: () => Promise<unknown>) {
+    try {
+      ctx.body = await run();
+    } catch (error) {
+      if (error instanceof BpmEngineError) ctx.throw(error.status || 400, this.tr(ctx, error.message, error.values));
+      throw error;
+    }
+    await next();
+  }
+
+  /**
+   * The page of one process (STORY-097): params processId and version, the current version when it is left out. The
+   * engine's reads are logged when they fail, under the correlation ID the answer carries (STORY-093), and a message of
+   * an engine that does not answer is in the user's language.
+   */
+  async processDiagramAction(ctx: Context, next: Next) {
+    const { processId, version } = ctx.action.params;
+    const correlationId: string = (ctx.state.bpmCorrelationId ||= randomUUID());
+    ctx.set('X-Correlation-Id', correlationId);
+    const userId = ctx.state.currentUser?.id ?? null;
+    return this.answer(ctx, next, () =>
+      traces.run({ correlationId }, () =>
+        this.processPage.diagram(processId, version, {
+          translate: (message, values) => this.tr(ctx, message, values),
+          track: (event, fields, run) => this.events.track(event, { ...fields, userId }, run, { readOnly: true }),
+        }),
+      ),
+    );
+  }
+
+  // The open instances under the diagram: params processId, version, step (the ID of a step), page and pageSize.
+  async processInstancesAction(ctx: Context, next: Next) {
+    const { processId, version, step, page, pageSize } = ctx.action.params;
+    return this.answer(ctx, next, () =>
+      this.processPage.instances(processId, version, step, Number(page) || 1, Number(pageSize) || 20),
+    );
   }
 
   // The monitoring page (STORY-099): the engine, the worker, the outbox, the nightly check and the open alerts.
@@ -705,36 +910,70 @@ export class PluginBpmServer extends Plugin {
 
   /**
    * Deploys a .bpmn file, or a .form file of a Camunda form that user tasks link to (Camunda 8 only), given as text:
-   * values {name, content}. The file name stays the same across versions, so the same file again makes no new one.
+   * values {name, content}; or several of them as one deployment: values {files: [{name, content}]}. The file name
+   * stays the same across versions, so the same file again makes no new one. The files are kept in bpmModels, so an
+   * ERP module can carry them (STORY-106).
    */
   async deployAction(ctx: Context, next: Next) {
-    const { name, content } = ctx.action.params.values || {};
-    const fileName = typeof name === 'string' ? name.trim() : '';
-    const text = typeof content === 'string' ? content : '';
-    const isModel = /\.bpmn$/i.test(fileName) && text.includes('definitions');
-    const isForm = /\.form$/i.test(fileName) && isFormSchema(text);
-    if (!isModel && !isForm) ctx.throw(400, this.tr(ctx, 'This is not a BPMN or form file'));
-    if (Buffer.byteLength(text) > MAX_MODEL_BYTES) ctx.throw(400, this.tr(ctx, 'The BPMN file is too large'));
-    if (isForm && (await this.settings()).engine !== 'camunda8') {
+    const values = ctx.action.params.values || {};
+    const given: unknown[] = Array.isArray(values.files)
+      ? values.files
+      : [{ name: values.name, content: values.content }];
+    const files: ModelFile[] = given.map((file) => {
+      const { name, content } = (file || {}) as Record<string, unknown>;
+      return { name: typeof name === 'string' ? name.trim() : '', content: typeof content === 'string' ? content : '' };
+    });
+    if (!files.length || files.some((file) => !isDeployable(file))) {
+      ctx.throw(400, this.tr(ctx, 'This is not a BPMN or form file'));
+    }
+    if (files.some((file) => Buffer.byteLength(file.content) > MAX_MODEL_BYTES)) {
+      ctx.throw(400, this.tr(ctx, 'The BPMN file is too large'));
+    }
+    if (files.some((file) => isFormName(file.name)) && (await this.settings()).engine !== 'camunda8') {
       ctx.throw(400, this.tr(ctx, 'Only Camunda 8 takes form files'));
     }
-    ctx.body = await this.withEngine(
+    const deployment = await this.withEngine(
       ctx,
       'deploy',
-      (engine) => engine.deploy(fileName.replace(/\.(bpmn|form)$/i, ''), [{ name: fileName, content: text }]),
-      { detail: { file: fileName } },
-      {
-        after: (deployment) => ({
-          processKey: deployment.processes.length === 1 ? deployment.processes[0].key : null,
-          detail: {
-            deploymentId: deployment.id,
-            processes: deployment.processes.map((process) => `${process.key}:${process.version}`),
-          },
-        }),
-      },
+      (engine) => engine.deploy(deploymentName(files), files),
+      { detail: { file: files.map((file) => file.name).join(', ') } },
+      { after: deployedFields },
     );
+    await this.models.record(files, deployment);
+    ctx.body = deployment;
     await next();
   }
+
+  /**
+   * Deploys the files of a process for work no request started, such as the import of an ERP module: logged in
+   * bpmEvents and kept in bpmModels, inside the transaction when there is one (STORY-106).
+   */
+  async deployFiles(files: ModelFile[], options: { transaction?: Transaction; userId?: unknown } = {}) {
+    const engine = await this.getEngine();
+    const deployment = await this.events.track(
+      'deploy',
+      {
+        userId: (options.userId as string) ?? null,
+        detail: { file: files.map((file) => file.name).join(', ') },
+      },
+      () => engine.deploy(deploymentName(files), files),
+      { after: deployedFields },
+    );
+    await this.models.record(files, deployment, { transaction: options.transaction });
+    return deployment;
+  }
 }
+
+/** A deployment is named by its model, or its first file, without the extension. */
+const deploymentName = (files: ModelFile[]) =>
+  (files.find((file) => isModelName(file.name)) || files[0]).name.replace(/\.(bpmn|form)$/i, '');
+
+const deployedFields = (deployment: { id: string; processes: { key: string; version: number }[] }) => ({
+  processKey: deployment.processes.length === 1 ? deployment.processes[0].key : null,
+  detail: {
+    deploymentId: deployment.id,
+    processes: deployment.processes.map((process) => `${process.key}:${process.version}`),
+  },
+});
 
 export default PluginBpmServer;

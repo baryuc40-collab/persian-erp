@@ -85,6 +85,8 @@ interface EngineCase {
   unknownInstance: string;
   /** What health() says of an engine that is up: UP from Camunda's check, null from Operaton, which has none. */
   health: string | null;
+  /** Camunda 8 says since when an instance waits at a step; Operaton's activity instance tree does not (STORY-097). */
+  stepsStart: boolean;
   incidentMessages(settings: EngineSettings, instanceId: string): Promise<string[]>;
 }
 
@@ -103,6 +105,7 @@ const CASES: EngineCase[] = [
     keepsMessages: false,
     unknownInstance: '00000000-0000-0000-0000-000000000000',
     health: null,
+    stepsStart: false,
     incidentMessages: async (settings, instanceId) =>
       (
         await engineRequest(settings, `${settings.url}/engine-rest/incident?processInstanceId=${instanceId}`, {
@@ -119,12 +122,19 @@ const CASES: EngineCase[] = [
     },
     // The management port 9600 is published apart from the API, e.g. as localhost:18096 in CI.
     create: (settings) => new Camunda8Engine({ ...settings, healthUrl: process.env.CAMUNDA_HEALTH_URL }),
-    files: [read('purchase-request.bpmn'), read('purchase-approve.form'), read('purchase-approve-finance.form')],
+    files: [
+      read('purchase-request.bpmn'),
+      read('purchase-approve.form'),
+      read('purchase-approve-finance.form'),
+      read('purchase-receive.form'),
+      read('purchase-followup.form'),
+    ],
     eventual: true,
     workerOwnsLock: false,
     keepsMessages: true,
     unknownInstance: '2251799813000001',
     health: process.env.CAMUNDA_HEALTH_URL ? 'UP' : null,
+    stepsStart: true,
     incidentMessages: async (settings, instanceId) =>
       (
         await engineRequest(settings, `${settings.url}/v2/incidents/search`, {
@@ -218,6 +228,10 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
       assignee: null,
     });
     expect(await engine.listUserTasks({ candidateGroups: ['clerk'], businessKey: key(1) })).toEqual([]);
+    // Asked for with groups it does not have as well, it still shows the group it has.
+    expect(
+      await engine.listUserTasks({ candidateGroups: ['clerk', 'purchase_manager'], businessKey: key(1) }),
+    ).toEqual([task]);
     expect(await engine.getUserTask(task.id)).toEqual(task);
     expect(await engine.getTaskForm(task)).toEqual([
       {
@@ -257,6 +271,21 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
     });
     expect(again).toMatchObject({ id: order.id, retries: 1 });
     await engine.completeServiceTask('test-worker', again.id, { orderNumber: 'PO-1' });
+    // Ordered, then the storekeeper confirms the delivery (STORY-108) and «ثبت تحویل» ends the instance.
+    const receive = await later(async () => {
+      const [found] = await engine.listUserTasks({ candidateGroups: ['purchase_storekeeper'], businessKey: key(1) });
+      expect(found).toBeTruthy();
+      return found;
+    });
+    await engine.completeUserTask(receive.id, { received: true });
+    const received = await later(async () => {
+      const found = (
+        await engine.fetchServiceTasks('test-worker', [{ name: 'purchase-received', lockMs: 10000 }], 10)
+      ).find((t) => t.businessKey === key(1));
+      expect(found).toBeTruthy();
+      return found;
+    });
+    await engine.completeServiceTask('test-worker', received.id);
     // The instance is done, so the key starts a new one.
     const next = await later(async () => {
       const result = await engine.start('purchase_request', key(1), { needsFinance: false });
@@ -295,9 +324,13 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
       return found;
     });
     expect(mine(await engine.fetchServiceTasks('worker-b', topics, 10))).toEqual([]);
+    // A workflow that runs long: the worker keeps the lock, and the task still is not the second worker's.
+    await engine.extendServiceTaskLock('worker-a', order.id, 60000);
+    expect(mine(await engine.fetchServiceTasks('worker-b', topics, 10))).toEqual([]);
     if (engineCase.workerOwnsLock) {
-      // Only the worker that holds the lock can report on it.
+      // Only the worker that holds the lock can report on it, or keep it.
       await expect(engine.completeServiceTask('worker-b', order.id)).rejects.toBeInstanceOf(BpmEngineError);
+      await expect(engine.extendServiceTaskLock('worker-b', order.id, 60000)).rejects.toBeInstanceOf(BpmEngineError);
     }
 
     await engine.failServiceTask('worker-a', order.id, { message: 'خطای آخر', retries: 0, retryMs: 0 });
@@ -348,7 +381,8 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
     await later(async () => {
       expect(await engine.getIncident(incident.id)).toBeNull();
       expect((await engine.listIncidents(1000)).map((i) => i.id)).not.toContain(incident.id);
-      expect((await engine.getInstance(order.processInstanceId))?.status).toBe('completed');
+      // Past the order: waiting for the storekeeper to confirm the delivery (STORY-108).
+      expect((await engine.getInstance(order.processInstanceId))?.steps.map((step) => step.id)).toEqual(['receive']);
     });
   }, 120000);
 
@@ -362,8 +396,8 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
 
   it('reads an instance: where it waits, its tasks, and whether the searches have it (STORY-095)', async () => {
     const since = new Date(Date.now() - 60000);
-    const { instanceId } = await engine.start('purchase_request', key(6), {
-      recordId: 6,
+    const { instanceId } = await engine.start('purchase_request', key(21), {
+      recordId: 21,
       amount: 10,
       needsFinance: false,
     });
@@ -373,9 +407,9 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
         instanceId,
         status: 'active',
         processKey: 'purchase_request',
-        businessKey: key(6),
+        businessKey: key(21),
       });
-      expect(found.steps).toEqual([{ id: 'approve', name: 'تأیید مدیر' }]);
+      expect(found.steps.map(({ id, name }) => ({ id, name }))).toEqual([{ id: 'approve', name: 'تأیید مدیر' }]);
       expect(found.tasks).toEqual([
         expect.objectContaining({ name: 'تأیید مدیر', assignee: null, candidateGroups: ['purchase_manager'] }),
       ]);
@@ -384,6 +418,12 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
     expect(state.version).toBeGreaterThan(0);
     expect(new Date(state.startedAt).getTime()).toBeGreaterThan(since.getTime());
     expect(state.endedAt).toBeNull();
+    // Since when it waits at the step, where the engine says (STORY-097).
+    if (engineCase.stepsStart) {
+      expect(new Date(state.steps[0].startedAt).getTime()).toBeGreaterThanOrEqual(new Date(state.startedAt).getTime());
+    } else {
+      expect(state.steps[0].startedAt ?? null).toBeNull();
+    }
     await later(async () => {
       expect(await engine.changedInstances(['purchase_request'], since)).toContain(instanceId);
       expect(await engine.activeInstances(['purchase_request'])).toContain(instanceId);
@@ -398,6 +438,20 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
       expect(found.steps.map((step) => step.id)).toEqual(['order']);
       expect(found.tasks).toEqual([]);
     });
+  }, 60000);
+
+  it('counts the running instances of a process as its searches see them (STORY-096)', async () => {
+    const { instanceId } = await engine.start('purchase_request', key(30), { recordId: 30, needsFinance: false });
+    await later(async () => {
+      const running = await engine.activeInstances(['purchase_request']);
+      expect(running).toContain(instanceId);
+      const [count] = await engine.processStatistics(['purchase_request']);
+      expect(count).toMatchObject({ processKey: 'purchase_request', running: running.length });
+      expect(count.incidents).toBeGreaterThanOrEqual(0);
+      expect(count.incidents).toBeLessThanOrEqual(count.running);
+    });
+    expect(await engine.processStatistics(['nothing_like_it'])).toEqual([]);
+    expect(await engine.processStatistics([])).toEqual([]);
   }, 60000);
 
   it('sets and clears the due date of an open task, and leaves a done task alone (STORY-102)', async () => {
@@ -567,6 +621,167 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
     expect(canceled).toMatchObject({ topic: 'cancel-request' });
   }, 120000);
 
+  /** Waits for a check that depends on a timer of the engine, which neither engine fires to the second. */
+  async function waitFor<T>(check: () => Promise<T>, timeout = 120000): Promise<T> {
+    const until = Date.now() + timeout;
+    for (;;) {
+      try {
+        return await check();
+      } catch (error) {
+        if (Date.now() > until) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    }
+  }
+
+  const taskOf = (group: string, businessKey: string, taskKey?: string) =>
+    later(async () => {
+      const found = (await engine.listUserTasks({ candidateGroups: [group], businessKey })).find(
+        (t) => !taskKey || t.taskKey === taskKey,
+      );
+      expect(found).toBeTruthy();
+      return found;
+    });
+
+  const serviceTaskOf = (topic: string, businessKey: string) =>
+    later(async () => {
+      const found = (await engine.fetchServiceTasks('test-worker', [{ name: topic, lockMs: 10000 }], 10)).find(
+        (t) => t.businessKey === businessKey,
+      );
+      expect(found).toBeTruthy();
+      return found;
+    });
+
+  /** Approves a small request and runs «ثبت سفارش», so the instance waits for the storekeeper. */
+  async function order(id: number) {
+    const started = await engine.start('purchase_request', key(id), { recordId: id, needsFinance: false });
+    await engine.completeUserTask((await openTask(key(id))).id, { approved: true });
+    await engine.completeServiceTask('test-worker', (await serviceTaskOf('place-order', key(id))).id);
+    return started;
+  }
+
+  it('asks the storekeeper to confirm the delivery after the order, then records it (STORY-108)', async () => {
+    const { instanceId } = await order(30);
+    const receive = await taskOf('purchase_storekeeper', key(30));
+    expect(receive).toMatchObject({
+      name: 'تأیید تحویل کالا',
+      taskKey: 'receive',
+      candidateGroups: ['purchase_storekeeper'],
+      businessKey: key(30),
+    });
+    expect(await engine.listUserTasks({ candidateGroups: ['purchase_manager'], businessKey: key(30) })).toEqual([]);
+    expect(await engine.getTaskForm(receive)).toEqual([
+      {
+        id: 'received',
+        label: 'کالا کامل و سالم تحویل شد؟',
+        type: 'boolean',
+        required: true,
+        defaultValue: null,
+        options: [],
+      },
+      {
+        id: 'receiveNote',
+        label: 'یادداشت انباردار (کسری، آسیب یا شماره‌ی رسید)',
+        type: 'string',
+        required: false,
+        defaultValue: null,
+        options: [],
+      },
+    ]);
+    // No cancel after the order: the message reaches nothing that waits for it, and the task stays.
+    expect(await engine.sendMessage('purchase_request_cancel', key(30))).toEqual({ delivered: false });
+    expect(await engine.getUserTask(receive.id)).toMatchObject({ id: receive.id });
+
+    await engine.completeUserTask(receive.id, { received: true, receiveNote: 'رسید ۱۲۳' });
+    const received = await serviceTaskOf('purchase-received', key(30));
+    expect(received).toMatchObject({
+      topic: 'purchase-received',
+      processInstanceId: instanceId,
+      variables: { recordId: 30, received: true },
+    });
+    await engine.completeServiceTask('test-worker', received.id);
+    await later(async () => expect((await engine.getInstance(instanceId)).status).toBe('completed'));
+  }, 120000);
+
+  it('sends a short or damaged delivery to the purchase manager, then back to the storekeeper (STORY-108)', async () => {
+    const { instanceId } = await order(31);
+    const first = await taskOf('purchase_storekeeper', key(31));
+    await engine.completeUserTask(first.id, { received: false, receiveNote: 'دو کارتن کم است' });
+
+    const followup = await taskOf('purchase_manager', key(31), 'followup');
+    expect(followup).toMatchObject({ name: 'پیگیری مغایرت با تأمین‌کننده', candidateGroups: ['purchase_manager'] });
+    expect(await engine.getTaskForm(followup)).toEqual([
+      {
+        id: 'followupNote',
+        label: 'نتیجه‌ی پیگیری با تأمین‌کننده',
+        type: 'string',
+        required: true,
+        defaultValue: null,
+        options: [],
+      },
+    ]);
+    // Nothing is recorded as received while the delivery is followed up.
+    expect(
+      (await engine.fetchServiceTasks('test-worker', [{ name: 'purchase-received', lockMs: 1000 }], 10)).filter(
+        (t) => t.businessKey === key(31),
+      ),
+    ).toEqual([]);
+
+    await engine.completeUserTask(followup.id, { followupNote: 'تأمین‌کننده کسری را فردا می‌فرستد' });
+    const second = await later(async () => {
+      const found = await taskOf('purchase_storekeeper', key(31));
+      expect(found.id).not.toBe(first.id);
+      return found;
+    });
+    expect(second).toMatchObject({ taskKey: 'receive' });
+    await engine.completeUserTask(second.id, { received: true });
+    await engine.completeServiceTask('test-worker', (await serviceTaskOf('purchase-received', key(31))).id);
+    await later(async () => expect((await engine.getInstance(instanceId)).status).toBe('completed'));
+  }, 120000);
+
+  it('reminds the approvers of a task left open, and leaves the task open (STORY-108)', async () => {
+    // The two days of the model, shortened by the process variable reminderAfter.
+    await engine.start('purchase_request', key(32), { recordId: 32, needsFinance: true, reminderAfter: 'PT1S' });
+    const manager = await openTask(key(32));
+    const remind = await waitFor(() => serviceTaskOf('purchase-remind', key(32)));
+    expect(remind).toMatchObject({ topic: 'purchase-remind', variables: { recordId: 32, reminderFor: 'approve' } });
+    await engine.completeServiceTask('test-worker', remind.id);
+    expect(await engine.getUserTask(manager.id)).toMatchObject({ id: manager.id, taskKey: 'approve' });
+
+    // The same for «تأیید مالی».
+    await engine.completeUserTask(manager.id, { approved: true });
+    const finance = await taskOf('purchase_finance', key(32));
+    const remindFinance = await waitFor(async () => {
+      const found = await serviceTaskOf('purchase-remind', key(32));
+      expect(found.variables.reminderFor).toBe('approveFinance');
+      return found;
+    });
+    await engine.completeServiceTask('test-worker', remindFinance.id);
+    expect(await engine.getUserTask(finance.id)).toMatchObject({ id: finance.id, taskKey: 'approveFinance' });
+  }, 300000);
+
+  it('sends no reminder for a task done before its time (STORY-108)', async () => {
+    // Time enough for Camunda 8's searches to show the task, so it is always done before the reminder is due.
+    const dueAt = Date.now() + 15000;
+    const { instanceId } = await engine.start('purchase_request', key(33), {
+      recordId: 33,
+      needsFinance: false,
+      reminderAfter: 'PT15S',
+    });
+    await engine.completeUserTask((await openTask(key(33))).id, { approved: false });
+    expect(Date.now()).toBeLessThan(dueAt);
+    await new Promise((resolve) => setTimeout(resolve, dueAt + 3000 - Date.now()));
+    // Only the rejection is left to run: the timer went away with its task.
+    await later(async () =>
+      expect((await engine.getInstance(instanceId)).steps.map((step) => step.id)).toEqual(['reject']),
+    );
+    expect(
+      (await engine.fetchServiceTasks('test-worker', [{ name: 'purchase-remind', lockMs: 1000 }], 10)).filter(
+        (t) => t.businessKey === key(33),
+      ),
+    ).toEqual([]);
+  }, 60000);
+
   // Operaton's model has no due date on its approval tasks (documented limitation, decision left open in STORY-107).
   it('lists the versions of a process, reads their models and moves instances between them (STORY-105)', async () => {
     const camunda8 = engineCase.name === 'Camunda 8';
@@ -581,7 +796,7 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
     expect(to.version).toBe(from.version + 1);
 
     const versions = await later(async () => {
-      const found = await engine.processVersions('bpm_migration_contract');
+      const found = await engine.listVersions('bpm_migration_contract');
       expect(found[0]).toMatchObject({ id: to.id, version: to.version });
       return found;
     });
@@ -650,4 +865,102 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
     },
     60000,
   );
+
+  it('gives the versions and model of a process and the numbers at each of its elements (STORY-097)', async () => {
+    const versions = await later(async () => {
+      const found = await engine.listVersions('purchase_request');
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    });
+    const latest = (await engine.listProcesses()).find((p) => p.key === 'purchase_request');
+    expect(versions[0]).toMatchObject({ id: latest.id, key: 'purchase_request', version: latest.version });
+    expect(versions.map((v) => v.version)).toEqual([...versions.map((v) => v.version)].sort((a, b) => b - a));
+    expect(await engine.listVersions('nothing_like_it')).toEqual([]);
+    const definitionId = versions[0].id;
+    const xml = await engine.getModel(definitionId);
+    expect(xml).toContain('id="purchase_request"');
+    expect(xml).toContain('id="approve"');
+
+    const at = async (elementId: string) =>
+      (await engine.elementCounts(definitionId)).find((c) => c.elementId === elementId) ?? {
+        elementId,
+        active: 0,
+        incidents: 0,
+      };
+    // Other tests leave instances running, so the numbers are compared with those before.
+    const before = { approve: await at('approve'), order: await at('order') };
+    for (const id of [30, 31]) await engine.start('purchase_request', key(id), { recordId: id, needsFinance: false });
+    await later(async () => expect((await at('approve')).active).toBe(before.approve.active + 2));
+
+    // Late: the open tasks past their due date as of a moment, by element; one of the two is past its due date.
+    const lateAt = async (now: Date) =>
+      (await engine.lateTasks(definitionId, now)).find((l) => l.elementId === 'approve')?.count ?? 0;
+    const early = new Date('2026-01-01T07:00:00.000Z');
+    const lateBefore = { now: await lateAt(new Date()), early: await lateAt(early) };
+    await engine.setTaskDueDate((await openTask(key(30))).id, '2026-01-01T08:00:00.000Z');
+    await later(async () => expect(await lateAt(new Date())).toBe(lateBefore.now + 1));
+    expect(await lateAt(early)).toBe(lateBefore.early);
+
+    // One of them goes on to the order and fails there for good: an incident at «order», not a running one.
+    const task = await openTask(key(31));
+    await engine.completeUserTask(task.id, { approved: true });
+    const topics = [{ name: 'place-order', lockMs: 60000 }];
+    const order = await later(async () => {
+      const found = (await engine.fetchServiceTasks('test-worker', topics, 10)).find((t) => t.businessKey === key(31));
+      expect(found).toBeTruthy();
+      return found;
+    });
+    await engine.failServiceTask('test-worker', order.id, { message: 'خطای نمودار', retries: 0, retryMs: 0 });
+    await later(async () => {
+      expect(await at('approve')).toMatchObject({ active: before.approve.active + 1 });
+      expect(await at('order')).toMatchObject({
+        active: before.order.active,
+        incidents: before.order.incidents + 1,
+      });
+    });
+
+    // The approvals done in this run took some time each.
+    const durations = await later(async () => {
+      const found = await engine.elementDurations(definitionId, new Date(Date.now() - 60 * 60 * 1000));
+      expect(found.find((d) => d.elementId === 'approve')?.count).toBeGreaterThan(0);
+      return found;
+    });
+    expect(durations.find((d) => d.elementId === 'approve').averageMs).toBeGreaterThanOrEqual(0);
+  }, 120000);
+
+  it('shows the path and model of an instance, and assigns, suspends, resumes, moves and cancels it (STORY-098)', async () => {
+    const { instanceId } = await engine.start('purchase_request', key(40), { recordId: 40, needsFinance: false });
+    const task = await openTask(key(40));
+    expect(await engine.getInstanceModel(instanceId)).toContain('id="approveFinance"');
+    expect(await engine.getInstanceModel(engineCase.unknownInstance)).toBeNull();
+    await later(async () => {
+      const path = await engine.getInstancePath(instanceId);
+      expect(path.elements.map((e) => [e.elementId, e.state])).toEqual([
+        ['start', 'completed'],
+        ['approve', 'active'],
+      ]);
+      expect(path.elements[1]).toMatchObject({ name: 'تأیید مدیر', endedAt: null });
+      // Camunda 8 keeps the flows taken; Operaton does not, and the page infers them.
+      expect(path.flows).toEqual(engineCase.eventual ? ['f1'] : null);
+    });
+
+    await engine.assignUserTask(task.id, '42');
+    await later(async () => expect(await engine.getUserTask(task.id)).toMatchObject({ assignee: '42' }));
+
+    await engine.suspendInstance(instanceId);
+    await later(async () => expect(await engine.getInstance(instanceId)).toMatchObject({ status: 'suspended' }));
+    await engine.resumeInstance(instanceId);
+    await later(async () => expect(await engine.getInstance(instanceId)).toMatchObject({ status: 'active' }));
+
+    await engine.moveInstance(instanceId, { from: [], to: 'approveFinance', reason: 'آزمون' });
+    await later(async () => {
+      const found = await engine.getInstance(instanceId);
+      expect(found.steps.map((step) => step.id)).toEqual(['approveFinance']);
+      const path = await engine.getInstancePath(instanceId);
+      expect(path.elements.find((e) => e.elementId === 'approve').state).toBe('terminated');
+    });
+
+    await engine.cancelInstance(instanceId, 'آزمون');
+    await later(async () => expect(await engine.getInstance(instanceId)).toMatchObject({ status: 'canceled' }));
+  }, 120000);
 });

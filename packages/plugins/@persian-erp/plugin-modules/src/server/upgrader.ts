@@ -1,6 +1,6 @@
 import type { BelongsToManyRepository, Transaction } from '@nocobase/database';
 import type Application from '@nocobase/server';
-import { canonicalize, ModuleFile, ModuleRoute, ModuleWorkflow } from '../shared/format';
+import { canonicalize, ModuleFile, ModuleProcess, ModuleRoute, ModuleWorkflow } from '../shared/format';
 import { compareVersions, FileProblem } from '../shared/validate';
 import { exportModule, ModuleRow, readModuleRecords } from './exporter';
 import { moduleHash, saveInstalledHash } from './installed-hash';
@@ -8,6 +8,7 @@ import {
   checkImport,
   createRoleResources,
   DEFAULT_LAYOUT,
+  deployProcesses,
   fieldValues,
   hasLayouts,
   importCollections,
@@ -18,6 +19,7 @@ import {
   RELATION_TYPES,
   routesOf,
 } from './importer';
+import { processesOf, processId, providerProcesses } from './processes';
 
 type Row = Record<string, any>;
 
@@ -66,6 +68,39 @@ const fieldUpdate = (field: Row) => {
 // made elsewhere may not have it, and the field is the same either way.
 const fieldShape = ({ sourceKey, ...field }: Row) => (sourceKey === 'id' ? field : { ...field, sourceKey });
 
+// What makes two versions of a process's row different; its model is compared on its own, and its version is the
+// engine's, which differs between installs.
+const processShape = ({ model, version, ...process }: ModuleProcess) => process;
+const modelOf = (process: ModuleProcess) => process.model?.files || [];
+
+/**
+ * The BPMN processes whose model an upgrade deploys: new ones, and those whose model or forms changed. The engine makes
+ * a new version of each; the instances that run stay on theirs (STORY-106).
+ */
+function processChanges(current: ModuleFile, file: ModuleFile) {
+  const installed = new Map((current.bpmProcesses || []).map((p) => [processId(p), p]));
+  const changes = { added: [] as string[], updated: [] as string[], redeployed: [] as string[], disabled: [] as string[] };
+  for (const process of file.bpmProcesses || []) {
+    const before = installed.get(processId(process));
+    if (!before) {
+      changes.added.push(process.key);
+      continue;
+    }
+    if (process.builder === 'camunda' && !same(modelOf(before), modelOf(process))) changes.redeployed.push(process.key);
+    if (!same(processShape(before), processShape(process))) changes.updated.push(process.key);
+  }
+  const next = new Set((file.bpmProcesses || []).map(processId));
+  changes.disabled = (current.bpmProcesses || [])
+    .filter((p) => !next.has(processId(p)) && p.enabled)
+    .map((p) => p.key);
+  const deploy = new Set(
+    (file.bpmProcesses || [])
+      .filter((p) => p.builder === 'camunda' && (changes.added.includes(p.key) || changes.redeployed.includes(p.key)))
+      .map((p) => p.key),
+  );
+  return { changes, deploy };
+}
+
 /** Every change an upgrade makes, for the preview and for the upgrade itself. */
 export interface UpgradePlan {
   key: string;
@@ -78,13 +113,16 @@ export interface UpgradePlan {
   routes: { added: string[]; updated: string[]; removed: string[] };
   workflows: { added: string[]; revised: string[]; disabled: string[] };
   roles: { added: string[]; updated: string[]; kept: string[] };
+  /** Processes by key (STORY-106): a redeployed BPMN process gets a new version of its model in the engine. */
+  processes: { added: string[]; updated: string[]; redeployed: string[]; disabled: string[] };
 }
 
 /** Compares the installed module with the file and checks the upgrade can be made (section 1 of decision 0006). */
 export async function planUpgrade(app: Application, row: ModuleRow, file: ModuleFile) {
   // The checks of an import, where what the installed module has is not a conflict.
   const current = await exportModule(app, row);
-  const { warnings } = await checkImport(app, file, namesOf(current));
+  const { changes, deploy } = processChanges(current, file);
+  const { warnings } = await checkImport(app, file, namesOf(current), { deploy });
 
   const problems: FileProblem[] = [];
   if (file.module.key !== row.key) {
@@ -114,6 +152,7 @@ export async function planUpgrade(app: Application, row: ModuleRow, file: Module
     routes: { added: [], updated: [], removed: [] },
     workflows: { added: [], revised: [], disabled: [] },
     roles: { added: [], updated: [], kept: [] },
+    processes: changes,
   };
 
   const installedCollections = byName(current.collections as Row[]);
@@ -361,6 +400,8 @@ async function upgradePages(
 export interface UpgradeOptions {
   /** Runs inside the transaction after every record is written; tests use it to fail at the last step. */
   beforeCommit?: (transaction: Transaction) => Promise<void>;
+  /** The user who upgrades, for the connection log of the deployments. */
+  userId?: unknown;
 }
 
 /** Upgrades an installed module to the version in the file, in one transaction (section 4 of decision 0006). */
@@ -391,6 +432,18 @@ export async function upgradeModule(app: Application, row: ModuleRow, file: Modu
       const tk = role.routes.map((ref) => routeIds.get(ref)).filter((id) => id !== undefined) as string[];
       await db.getRepository<BelongsToManyRepository>('roles.desktopRoutes', role.name).set({ tk, transaction });
     }
+    // Processes: rows written from the file, those the file no longer has turned off, then the changed models
+    // deployed, last, as the engine cannot take a deployment back.
+    const processes = providerProcesses(file);
+    if (processes.length) await processesOf(app).write(row.key, processes, transaction);
+    const gone = (current.bpmProcesses || []).filter((p) => plan.processes.disabled.includes(p.key));
+    if (gone.length) await processesOf(app).disable(gone, transaction);
+    const models = new Set([...plan.processes.added, ...plan.processes.redeployed]);
+    await deployProcesses(
+      app,
+      processes.filter((p) => p.builder === 'camunda' && models.has(p.key)),
+      { transaction, userId: options.userId },
+    );
     await db.getRepository('erpModules').update({
       filterByTk: row.key,
       values: {

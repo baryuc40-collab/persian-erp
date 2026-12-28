@@ -3,7 +3,9 @@
 // assigned to them (decision 0007, section 5).
 
 import type { Context, Next } from '@nocobase/actions';
+import { assigneeVariable } from '../common/process-variables';
 import type { FormField, UserTask, Variables } from './engine';
+import { decisionOf, HISTORY_COLLECTION } from './instances';
 import type { PluginBpmServer } from './plugin';
 import { splitBusinessKey } from './worker';
 
@@ -123,7 +125,10 @@ export class TaskInbox {
       {},
       { readOnly: true },
     );
-    ctx.body = await Promise.all(tasks.filter((task) => this.allowed(ctx, task)).map((task) => this.summary(task)));
+    // A block of one process's inbox (STORY-100) keeps its tasks.
+    const { processKey } = ctx.action.params;
+    const mine = tasks.filter((task) => this.allowed(ctx, task) && (!processKey || task.processKey === processKey));
+    ctx.body = await Promise.all(mine.map((task) => this.summary(task)));
     await next();
   }
 
@@ -186,11 +191,37 @@ export class TaskInbox {
     const task = await this.task(ctx);
     const form = await this.form(ctx, task);
     const variables = this.formValues(ctx, form, ctx.action.params.values || {});
+    // Who did the step, for a later step given to the same person in the properties panel (STORY-104).
+    const { userId } = this.user(ctx);
+    if (userId !== null) variables[assigneeVariable(task.taskKey)] = userId;
     // The names of the fields go in the log, never their values.
     await this.plugin.withEngine(ctx, 'task.complete', (engine) => engine.completeUserTask(task.id, variables), {
       ...this.fields(task),
       detail: { task: task.taskKey, fields: Object.keys(variables) },
     });
+    // Who did it, with the decision and comment, for the instance's history (STORY-098).
+    // The task is done in the engine by now, so a history row that is not saved is logged, not answered as an error.
+    const { decision, comment } = decisionOf(form, variables);
+    await this.plugin.db
+      .getRepository(HISTORY_COLLECTION)
+      .create({
+        values: {
+          builder: 'camunda',
+          instanceId: task.processInstanceId,
+          kind: 'task',
+          stepId: task.taskKey,
+          stepName: task.name,
+          taskId: task.id,
+          userId: ctx.state.currentUser?.id ?? null,
+          decision,
+          comment,
+        },
+      })
+      .catch((error: Error) =>
+        this.plugin.app.logger.warn(`bpm: the history of task ${task.id} was not saved: ${error.message}`, {
+          module: 'bpm',
+        }),
+      );
     // The next step shows in bpmInstances once the engine's searches have it (STORY-095).
     this.plugin.registry.later('camunda', task.processInstanceId);
     ctx.body = { id: task.id };

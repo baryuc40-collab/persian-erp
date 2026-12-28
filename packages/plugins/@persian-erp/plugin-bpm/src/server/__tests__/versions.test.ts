@@ -138,7 +138,7 @@ describe('bpm versions and migration', () => {
       ['pi-4', ['check', 'inventory']],
     ]);
     const engine: Partial<BpmEngine> = {
-      processVersions: async () => definitions,
+      listVersions: async () => definitions,
       getModel: async (id) => model(id === 'def-2'),
       versionInstances: async (id) => (id === 'def-1' ? [...active.keys()] : []),
       activeElements: async (id) => active.get(id) ?? [],

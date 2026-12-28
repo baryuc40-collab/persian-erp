@@ -206,3 +206,58 @@ test('M007: a classic page that shows a collection the module does not have', ()
   ];
   assert.deepStrictEqual(rules(bad), ['M007 uiSchemas[crmlist]']);
 });
+
+// A module with a NocoBase process and a BPMN process with its form (STORY-106).
+const withProcesses = () => {
+  const file = good();
+  file.requires.processBuilders = ['camunda', 'nocobase'];
+  file.bpmProcesses = [
+    {
+      builder: 'camunda',
+      key: 'crm_onboard',
+      title: 'پذیرش مشتری',
+      startRoles: ['crm_clerk'],
+      menu: 'crmpage',
+      version: 1,
+      model: {
+        files: [
+          {
+            name: 'crm-onboard.bpmn',
+            content:
+              '<bpmn:definitions><bpmn:process id="crm_onboard"><bpmn:userTask id="check"><zeebe:formDefinition formId="crm-check" /></bpmn:userTask></bpmn:process></bpmn:definitions>',
+          },
+          { name: 'crm-check.form', content: '{"id":"crm-check","components":[]}' },
+        ],
+      },
+    },
+    { builder: 'nocobase', key: 'crmwelcome', title: 'خوش‌آمد', startRoles: [], menu: null, version: 1 },
+  ];
+  return file;
+};
+
+test('M009: processes of the module that are whole pass', () => {
+  assert.deepStrictEqual(checkModule(withProcesses()), []);
+});
+
+test('M009: a process without its workflow, model, form, role or menu item', () => {
+  const bad = withProcesses();
+  bad.bpmProcesses[0].model.files.pop();
+  bad.bpmProcesses[0].startRoles = ['member'];
+  bad.bpmProcesses[0].menu = 'elsewhere';
+  bad.bpmProcesses[1].key = 'otherflow';
+  assert.deepStrictEqual(rules(bad), [
+    'M009 bpmProcesses[crm_onboard].model',
+    'M009 bpmProcesses[crm_onboard].startRoles',
+    'M009 bpmProcesses[crm_onboard].menu',
+    'M009 bpmProcesses[otherflow]',
+  ]);
+  const noModel = withProcesses();
+  noModel.bpmProcesses[0].model.files[0].content = '<bpmn:definitions><bpmn:process id="other" /></bpmn:definitions>';
+  assert.deepStrictEqual(rules(noModel), ['M009 bpmProcesses[crm_onboard].model']);
+});
+
+test('M007: the builders of the processes are in requires.processBuilders', () => {
+  const bad = withProcesses();
+  bad.requires.processBuilders = ['nocobase'];
+  assert.deepStrictEqual(rules(bad), ['M007 bpmProcesses']);
+});

@@ -19,7 +19,8 @@ export async function engineRequest<T = any>(
   url: string,
   options: { method: string; body?: unknown; form?: FormData; text?: boolean },
 ): Promise<T> {
-  const headers: Record<string, string> = { Accept: options.text ? 'text/xml, application/json' : 'application/json' };
+  // `text`: the answer is not JSON, such as the XML of a model.
+  const headers: Record<string, string> = { Accept: options.text ? '*/*' : 'application/json' };
   if (settings.username) {
     const token = Buffer.from(`${settings.username}:${settings.password || ''}`).toString('base64');
     headers.Authorization = `Basic ${token}`;
@@ -65,7 +66,6 @@ export async function engineRequest<T = any>(
     error.code = code;
     throw error;
   }
-  // A model comes as XML; anything else is JSON.
   if (options.text) return (text as unknown) as T;
   return (text ? JSON.parse(text) : undefined) as T;
 }

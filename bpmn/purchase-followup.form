@@ -1,0 +1,17 @@
+{
+  "$schema": "https://unpkg.com/@bpmn-io/form-json-schema/resources/schema.json",
+  "id": "purchase-followup",
+  "type": "default",
+  "schemaVersion": 16,
+  "components": [
+    {
+      "type": "textarea",
+      "key": "followupNote",
+      "label": "نتیجه‌ی پیگیری با تأمین‌کننده",
+      "id": "followupNote",
+      "validate": {
+        "required": true
+      }
+    }
+  ]
+}

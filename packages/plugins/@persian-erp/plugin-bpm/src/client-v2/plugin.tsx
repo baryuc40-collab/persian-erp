@@ -1,10 +1,16 @@
 import { Plugin } from '@nocobase/client-v2';
 import React from 'react';
 import { BPM_SETTINGS_KEY, BpmSettings } from '../client/BpmSettings';
+import { ConnectMenuPage } from '../client/ConnectMenuPage';
+import { InstancesPage } from '../client/InstancePage';
 import { MonitorPage } from '../client/MonitorPage';
+import { ProcessDesignerPage } from '../client/ProcessDesignerPage';
+import { ProcessPage } from '../client/ProcessPage';
 import { VersionsPage } from '../client/VersionsPage';
 import { WorkingCalendarPage } from '../client/WorkingCalendarPage';
+import { BpmMonitorBlockModel, BpmProcessesBlockModel } from './ProcessesBlockModel';
 import { BpmTaskInboxBlockModel } from './TaskInboxBlockModel';
+import { BpmMyRequestsBlockModel, BpmProcessStatusBlockModel, BpmStartBlockModel } from './RequestBlockModels';
 
 const START_INSTRUCTION = 'bpm-start';
 const MESSAGE_INSTRUCTION = 'bpm-message';
@@ -32,6 +38,21 @@ export class PluginBpmClientV2 extends Plugin {
       title: this.t('Monitoring and alerts'),
       Component: () => <MonitorPage api={this.app.apiClient} />,
     });
+    // The diagram of one process with the numbers of each step (STORY-097).
+    this.pluginSettingsManager.addPageTabItem({
+      menuKey: BPM_SETTINGS_KEY,
+      key: 'process',
+      title: this.t('Process diagram'),
+      Component: () => <ProcessPage api={this.app.apiClient} />,
+    });
+    // The process instances and the page of one instance (STORY-098), behind the snippet «manage instances».
+    this.pluginSettingsManager.addPageTabItem({
+      menuKey: BPM_SETTINGS_KEY,
+      key: 'instances',
+      title: this.t('Process instances'),
+      Component: () => <InstancesPage api={this.app.apiClient} />,
+      aclSnippet: 'pm.bpm.instances',
+    });
     // The working calendar and holidays of task deadlines (STORY-102), as a third tab.
     this.pluginSettingsManager.addPageTabItem({
       menuKey: BPM_SETTINGS_KEY,
@@ -39,7 +60,23 @@ export class PluginBpmClientV2 extends Plugin {
       title: this.t('Working calendar'),
       Component: () => <WorkingCalendarPage api={this.app.apiClient} />,
     });
-    // The versions of a process and the migration of its instances (STORY-105), as a fourth tab.
+    // The wizard that puts a process in a menu (STORY-100), as a fourth tab.
+    this.pluginSettingsManager.addPageTabItem({
+      menuKey: BPM_SETTINGS_KEY,
+      key: 'menus',
+      title: this.t('Connect to a menu'),
+      Component: () => <ConnectMenuPage api={this.app.apiClient} />,
+    });
+
+    // The process designer (STORY-103), as a tab of its own.
+    this.pluginSettingsManager.addPageTabItem({
+      menuKey: BPM_SETTINGS_KEY,
+      key: 'designer',
+      title: this.t('Process design'),
+      Component: () => <ProcessDesignerPage api={this.app.apiClient} />,
+    });
+
+    // The versions of a process and the migration of its instances (STORY-105), as a tab of its own.
     this.pluginSettingsManager.addPageTabItem({
       menuKey: BPM_SETTINGS_KEY,
       key: 'versions',
@@ -81,8 +118,16 @@ export class PluginBpmClientV2 extends Plugin {
       }
     }
 
-    // The task inbox block of modern pages (STORY-082).
-    this.flowEngine.registerModels({ BpmTaskInboxBlockModel });
+    // The task inbox block of modern pages (STORY-082), the start, requests and status blocks (STORY-100), and the
+    // process management and monitoring blocks of the «Processes» menu (STORY-096).
+    this.flowEngine.registerModels({
+      BpmTaskInboxBlockModel,
+      BpmStartBlockModel,
+      BpmMyRequestsBlockModel,
+      BpmProcessStatusBlockModel,
+      BpmProcessesBlockModel,
+      BpmMonitorBlockModel,
+    });
   }
 }
 

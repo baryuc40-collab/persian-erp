@@ -82,8 +82,8 @@ export function formatDate(value: string | number | Date, language: string, with
   ).format(date);
 }
 
-// Collection and field titles may be translation templates like {{t("Title")}}.
-const title = (text: string | null | undefined, t: Translate) => {
+// Collection, field and role titles may be translation templates like {{t("Title")}}.
+export const templateTitle = (text: string | null | undefined, t: Translate) => {
   const match = /^\{\{\s*t\(\s*["'](.+?)["']/.exec(text || '');
   return match ? t(match[1], { ns: 'client' }) : text || '';
 };
@@ -229,13 +229,13 @@ export function TaskDrawer({
           </Descriptions>
           {task.record && (
             <Descriptions
-              title={title(task.record.collectionTitle, t) || task.record.collection}
+              title={templateTitle(task.record.collectionTitle, t) || task.record.collection}
               column={1}
               size="small"
               bordered
             >
               {task.fields.map((field) => (
-                <Descriptions.Item key={field.name} label={title(field.title, t) || field.name}>
+                <Descriptions.Item key={field.name} label={templateTitle(field.title, t) || field.name}>
                   {fieldValue(field.value, field.interface, t, i18n.language)}
                 </Descriptions.Item>
               ))}
@@ -264,7 +264,7 @@ export function TaskDrawer({
   );
 }
 
-export function TaskInbox({ api }: { api: TaskApi }) {
+export function TaskInbox({ api, processKey }: { api: TaskApi; processKey?: string }) {
   const { t, i18n } = useTranslation([pkg.name, 'client']);
   const [tasks, setTasks] = useState<TaskRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -274,7 +274,7 @@ export function TaskInbox({ api }: { api: TaskApi }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.request({ url: 'bpmTasks:list' });
+      const res = await api.request({ url: 'bpmTasks:list', params: processKey ? { processKey } : {} });
       setTasks(res.data?.data || []);
       setError(null);
     } catch (e) {
@@ -282,7 +282,7 @@ export function TaskInbox({ api }: { api: TaskApi }) {
     } finally {
       setLoading(false);
     }
-  }, [api]);
+  }, [api, processKey]);
 
   useEffect(() => {
     load();
@@ -324,7 +324,7 @@ export function TaskInbox({ api }: { api: TaskApi }) {
             title: t('Record'),
             render: (_, task) =>
               task.record
-                ? `${title(task.record.collectionTitle, t) || task.record.collection}: ${
+                ? `${templateTitle(task.record.collectionTitle, t) || task.record.collection}: ${
                     task.record.title ?? task.record.id
                   }`
                 : '',

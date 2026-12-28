@@ -1,13 +1,22 @@
 import {
+  averageDurations,
   BpmEngine,
   BpmEngineError,
+  DURATION_ROWS,
+  ElementCount,
+  ElementLate,
+  ElementRun,
   EngineIncident,
+  INSTANCE_ACTIONS,
+  InstancePath,
   FormField,
   InstanceState,
   MigrationPlan,
   MigrationResult,
   ProcessDefinition,
+  ProcessStatistics,
   ServiceTask,
+  tally,
   UserTask,
   Variables,
 } from './engine';
@@ -82,6 +91,19 @@ function activeActivities(tree: Row): string[] {
   return [...own, ...inner].filter(Boolean).map((id: string) => id.replace(/#multiInstanceBody$/, ''));
 }
 
+/** The cancel instructions for the innermost activity and transition instances of a tree, which a move ends. */
+function cancelInstructions(tree: Row): Row[] {
+  const children: Row[] = tree?.childActivityInstances || [];
+  const transitions: Row[] = tree?.childTransitionInstances || [];
+  const inner = [
+    ...children.flatMap(cancelInstructions),
+    ...transitions.map((t) => ({ type: 'cancel', transitionInstanceId: t.id })),
+  ];
+  return inner.length || CONTAINERS.includes(tree?.activityType)
+    ? inner
+    : [{ type: 'cancel', activityInstanceId: tree.id }];
+}
+
 const definition = (row: Row): ProcessDefinition => ({
   id: row.id,
   key: row.key,
@@ -113,6 +135,34 @@ const FORM_TYPES = ['string', 'long', 'boolean', 'date', 'enum'];
 export function elementName(xml: string, id: string): string | null {
   const element = new RegExp(`<(?:[\\w-]+:)?\\w+\\b([^>]*\\bid="${escapeRegExp(id)}"[^>]*)>`).exec(xml);
   return (element && attributes(element[1]).name) || null;
+}
+
+// The elements of a model an instance can wait at, and so be moved to (STORY-098).
+const STEP_ELEMENTS = [
+  'task',
+  'userTask',
+  'serviceTask',
+  'sendTask',
+  'receiveTask',
+  'scriptTask',
+  'businessRuleTask',
+  'manualTask',
+  'callActivity',
+  'subProcess',
+  'intermediateCatchEvent',
+  'intermediateThrowEvent',
+  'endEvent',
+];
+
+/** The steps of a BPMN model, in the order of the file: the elements an instance can be moved to. */
+export function modelSteps(xml: string): { id: string; name: string | null; type: string }[] {
+  const steps: { id: string; name: string | null; type: string }[] = [];
+  for (const [, type, attrs] of xml.matchAll(/<(?:[\w-]+:)?(\w+)\b([^>]*)>/g)) {
+    if (!STEP_ELEMENTS.includes(type)) continue;
+    const values = attributes(attrs);
+    if (values.id) steps.push({ id: values.id, name: values.name || null, type });
+  }
+  return steps;
 }
 
 /**
@@ -147,6 +197,7 @@ export function parseFormFields(xml: string, taskKey: string): FormField[] {
 
 /** The engine of decision 0007: Operaton (a Camunda 7 fork) through its REST API at <url>/engine-rest. */
 export class OperatonEngine implements BpmEngine {
+  readonly instanceActions = INSTANCE_ACTIONS;
   private base: string;
   // Process definitions and their models never change once deployed, so they are kept by ID.
   private definitions = new Map<string, Promise<Row>>();
@@ -179,6 +230,63 @@ export class OperatonEngine implements BpmEngine {
   async listProcesses() {
     const rows = await this.call<Row[]>('GET', '/process-definition?latestVersion=true&sortBy=key&sortOrder=asc');
     return rows.map(definition);
+  }
+
+  async listVersions(processKey: string) {
+    const rows = await this.call<Row[]>(
+      'GET',
+      `/process-definition?key=${encodeURIComponent(processKey)}&sortBy=version&sortOrder=desc`,
+    );
+    return rows.map(definition);
+  }
+
+  getModel(definitionId: string) {
+    return this.model(definitionId);
+  }
+
+  // Operaton counts an activity instance with an incident among the running ones too; here it counts as an incident
+  // only, as Camunda 8 and Operate count it (STORY-097).
+  async elementCounts(definitionId: string): Promise<ElementCount[]> {
+    const rows = await this.call<Row[]>(
+      'GET',
+      `/process-definition/${encodeURIComponent(definitionId)}/statistics?incidents=true`,
+    );
+    return rows
+      .map((row) => {
+        const incidents = (row.incidents || []).reduce((sum: number, item: Row) => sum + (item.incidentCount || 0), 0);
+        return { elementId: row.id, active: Math.max(0, (row.instances || 0) - incidents), incidents };
+      })
+      .filter((row) => row.active || row.incidents);
+  }
+
+  async elementDurations(definitionId: string, since: Date) {
+    const rows = await this.all(
+      'GET',
+      `/history/activity-instance?processDefinitionId=${encodeURIComponent(
+        definitionId,
+      )}&finished=true&startedAfter=${encodeURIComponent(toOperatonDate(since))}&sortBy=startTime&sortOrder=desc`,
+      undefined,
+      DURATION_ROWS,
+    );
+    return averageDurations(
+      rows
+        .filter((row) => !CONTAINERS.includes(row.activityType) && row.startTime && row.endTime)
+        .map((row) => ({
+          elementId: row.activityId,
+          startedAt: fromOperatonDate(row.startTime),
+          endedAt: fromOperatonDate(row.endTime),
+        })),
+    );
+  }
+
+  async lateTasks(definitionId: string, now: Date): Promise<ElementLate[]> {
+    const rows = await this.all(
+      'GET',
+      `/task?processDefinitionId=${encodeURIComponent(definitionId)}&dueBefore=${encodeURIComponent(
+        toOperatonDate(now),
+      )}&sortBy=id&sortOrder=asc`,
+    );
+    return tally(rows.map((row) => row.taskDefinitionKey));
   }
 
   async start(processKey: string, businessKey: string, variables?: Variables) {
@@ -240,12 +348,7 @@ export class OperatonEngine implements BpmEngine {
     return parseFormFields(await this.model(task.processDefinitionId), task.taskKey);
   }
 
-  private async userTask(row: Row): Promise<UserTask> {
-    const links = await this.call<Row[]>('GET', `/task/${row.id}/identity-links?type=candidate`);
-    const instance = row.processInstanceId
-      ? await this.call<Row>('GET', `/process-instance/${row.processInstanceId}`).catch(() => null)
-      : null;
-    const definitionRow = await this.definition(row.processDefinitionId);
+  private userTask(row: Row, definitionRow: Row, businessKey: string | null, candidateGroups: string[]): UserTask {
     return {
       id: row.id,
       name: row.name ?? null,
@@ -254,14 +357,75 @@ export class OperatonEngine implements BpmEngine {
       processName: definitionRow.name ?? null,
       processDefinitionId: row.processDefinitionId,
       processInstanceId: row.processInstanceId,
-      businessKey: instance?.businessKey ?? null,
+      businessKey,
       assignee: row.assignee ?? null,
-      candidateGroups: links.filter((l) => l.groupId).map((l) => l.groupId),
+      candidateGroups,
       created: row.created,
       dueAt: fromOperatonDate(row.due),
     };
   }
 
+  /** The candidate groups of one task, from its identity links. */
+  private async candidateGroupsOf(taskId: string) {
+    const links = await this.call<Row[]>('GET', `/task/${encodeURIComponent(taskId)}/identity-links?type=candidate`);
+    return links.filter((l) => l.groupId).map((l) => l.groupId as string);
+  }
+
+  /**
+   * The user tasks of a list in a fixed number of requests, not a few for each task: the business keys of their
+   * instances in one query, the process definitions from the cache, and the candidate groups by one query for each
+   * group asked for (Operaton's task list does not carry them). Without groups asked for, each task's links are read.
+   */
+  private async userTasks(rows: Row[], groups: string[] = []): Promise<UserTask[]> {
+    if (!rows.length) return [];
+    const ids = rows.map((row) => row.id as string);
+    const instanceIds = [...new Set(rows.map((row) => row.processInstanceId).filter(Boolean))];
+    const definitionIds = [...new Set(rows.map((row) => row.processDefinitionId as string))];
+    const [instances, definitions, candidates] = await Promise.all([
+      instanceIds.length
+        ? this.call<Row[]>('POST', '/process-instance', { processInstanceIds: instanceIds })
+        : Promise.resolve([]),
+      Promise.all(definitionIds.map(async (id) => [id, await this.definition(id)] as const)),
+      groups.length ? this.tasksOfGroups(ids, groups) : null,
+    ]);
+    const businessKeys = new Map(instances.map((row) => [row.id as string, (row.businessKey as string) ?? null]));
+    const definitionOf = new Map(definitions);
+    return Promise.all(
+      rows.map(async (row) =>
+        this.userTask(
+          row,
+          definitionOf.get(row.processDefinitionId),
+          businessKeys.get(row.processInstanceId) ?? null,
+          candidates ? candidates.get(row.id) || [] : await this.candidateGroupsOf(row.id),
+        ),
+      ),
+    );
+  }
+
+  /** Which of these groups are candidates of each of these tasks: one task query for each group. */
+  private async tasksOfGroups(taskIds: string[], groups: string[]) {
+    const byTask = new Map<string, string[]>();
+    const found = await Promise.all(
+      [...new Set(groups)].map(async (group) => {
+        // A task with an assignee keeps its candidate groups; the query leaves it out unless asked to include it.
+        const rows = await this.call<Row[]>('POST', '/task', {
+          taskIdIn: taskIds,
+          candidateGroup: group,
+          includeAssignedTasks: true,
+        });
+        return [group, rows] as const;
+      }),
+    );
+    for (const [group, rows] of found) {
+      for (const row of rows) byTask.set(row.id, [...(byTask.get(row.id) || []), group]);
+    }
+    return byTask;
+  }
+
+  /**
+   * The open tasks of a business key, or of candidate groups or an assignee. When the filter names candidate groups, a
+   * task's `candidateGroups` are those of them it has, which is what the inbox checks.
+   */
   async listUserTasks(filter: { candidateGroups?: string[]; assignee?: string; businessKey?: string }) {
     const query: Row = { sorting: [{ sortBy: 'created', sortOrder: 'desc' }] };
     if (filter.businessKey) query.processInstanceBusinessKey = filter.businessKey;
@@ -270,12 +434,13 @@ export class OperatonEngine implements BpmEngine {
     if (filter.assignee) or.assignee = filter.assignee;
     if (Object.keys(or).length) query.orQueries = [or];
     const rows = await this.call<Row[]>('POST', '/task', query);
-    return Promise.all(rows.map((row) => this.userTask(row)));
+    return this.userTasks(rows, filter.candidateGroups);
   }
 
   async getUserTask(taskId: string) {
     try {
-      return await this.userTask(await this.call<Row>('GET', `/task/${encodeURIComponent(taskId)}`));
+      const [task] = await this.userTasks([await this.call<Row>('GET', `/task/${encodeURIComponent(taskId)}`)]);
+      return task;
     } catch (error) {
       if (error instanceof BpmEngineError && error.status === 404) return null;
       throw error;
@@ -406,16 +571,18 @@ export class OperatonEngine implements BpmEngine {
     return rows.map((row) => String(row.id));
   }
 
-  async processVersions(processKey: string) {
-    const rows = await this.call<Row[]>(
-      'GET',
-      `/process-definition?key=${encodeURIComponent(processKey)}&sortBy=version&sortOrder=desc`,
+  /** The same counts as Camunda 8's: running instances of every version, and those of them with an incident. */
+  async processStatistics(processKeys: string[]) {
+    const counts = await Promise.all(
+      processKeys.map(async (processKey): Promise<ProcessStatistics> => {
+        const [running, incidents] = await Promise.all([
+          this.call<Row>('POST', '/process-instance/count', { processDefinitionKey: processKey }),
+          this.call<Row>('POST', '/process-instance/count', { processDefinitionKey: processKey, withIncident: true }),
+        ]);
+        return { processKey, running: Number(running?.count) || 0, incidents: Number(incidents?.count) || 0 };
+      }),
     );
-    return rows.map(definition);
-  }
-
-  getModel(definitionId: string) {
-    return this.model(definitionId);
+    return counts.filter((count) => count.running);
   }
 
   async versionInstances(definitionId: string) {
@@ -493,6 +660,18 @@ export class OperatonEngine implements BpmEngine {
     return row ? this.incident(row) : null;
   }
 
+  async cancelInstance(instanceId: string, reason: string) {
+    const query = new URLSearchParams({ deleteReason: reason, skipCustomListeners: 'true', skipIoMappings: 'true' });
+    try {
+      await this.call('DELETE', `/process-instance/${encodeURIComponent(instanceId)}?${query}`);
+      return { canceled: true };
+    } catch (error) {
+      // Gone, or ended meanwhile: nothing is left to cancel.
+      if (error instanceof BpmEngineError && error.status === 404) return { canceled: false };
+      throw error;
+    }
+  }
+
   // New retries resolve the incident of a failed external task or job; Operaton has no other retry.
   async retryIncident(incident: EngineIncident, retries: number) {
     const path =
@@ -501,9 +680,81 @@ export class OperatonEngine implements BpmEngine {
     await this.call('PUT', `${path}/${encodeURIComponent(incident.jobId)}/retries`, { retries });
   }
 
+  async getInstanceModel(instanceId: string) {
+    let row: Row;
+    try {
+      row = await this.call<Row>('GET', `/history/process-instance/${encodeURIComponent(instanceId)}`);
+    } catch (error) {
+      if (error instanceof BpmEngineError && error.status === 404) return null;
+      throw error;
+    }
+    return this.model(row.processDefinitionId);
+  }
+
+  // Operaton's history keeps the activities, not the sequence flows between them.
+  async getInstancePath(instanceId: string): Promise<InstancePath> {
+    const rows = await this.all(
+      'GET',
+      `/history/activity-instance?processInstanceId=${encodeURIComponent(instanceId)}&sortBy=startTime&sortOrder=asc`,
+    );
+    return {
+      elements: rows
+        .filter((row) => !CONTAINERS.includes(row.activityType))
+        .map(
+          (row): ElementRun => ({
+            id: row.id,
+            elementId: row.activityId,
+            name: row.activityName ?? null,
+            type: row.activityType ?? null,
+            state: !row.endTime ? 'active' : row.canceled ? 'terminated' : 'completed',
+            startedAt: fromOperatonDate(row.startTime),
+            endedAt: fromOperatonDate(row.endTime),
+          }),
+        )
+        // Steps of one moment share a start time (in milliseconds), and Operaton orders those by chance: the one that
+        // ended came first.
+        .sort(
+          (a, b) => String(a.startedAt).localeCompare(String(b.startedAt)) || Number(!a.endedAt) - Number(!b.endedAt),
+        ),
+      flows: null,
+    };
+  }
+
+  async assignUserTask(taskId: string, assignee: string) {
+    await this.call('POST', `/task/${encodeURIComponent(taskId)}/assignee`, { userId: assignee });
+  }
+
+  async suspendInstance(instanceId: string) {
+    await this.call('PUT', `/process-instance/${encodeURIComponent(instanceId)}/suspended`, { suspended: true });
+  }
+
+  async resumeInstance(instanceId: string) {
+    await this.call('PUT', `/process-instance/${encodeURIComponent(instanceId)}/suspended`, { suspended: false });
+  }
+
+  async moveInstance(instanceId: string, move: { from: string[]; to: string; reason: string }) {
+    const id = encodeURIComponent(instanceId);
+    const cancels = move.from.length
+      ? move.from.map((activityInstanceId) => ({ type: 'cancel', activityInstanceId }))
+      : cancelInstructions(await this.call<Row>('GET', `/process-instance/${id}/activity-instances`));
+    await this.call('POST', `/process-instance/${id}/modification`, {
+      skipCustomListeners: false,
+      skipIoMappings: false,
+      instructions: [{ type: 'startBeforeActivity', activityId: move.to }, ...cancels],
+      annotation: move.reason,
+    });
+  }
+
   // Operaton has no health check of its own; version() tells whether it answers.
   async health(): Promise<string | null> {
     return null;
+  }
+
+  async extendServiceTaskLock(workerId: string, taskId: string, lockMs: number) {
+    await this.call('POST', `/external-task/${encodeURIComponent(taskId)}/extendLock`, {
+      workerId,
+      newDuration: lockMs,
+    });
   }
 
   async completeServiceTask(workerId: string, taskId: string, variables?: Variables) {

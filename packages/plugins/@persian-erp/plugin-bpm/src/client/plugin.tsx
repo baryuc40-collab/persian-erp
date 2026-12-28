@@ -2,9 +2,19 @@ import { Plugin } from '@nocobase/client';
 import React from 'react';
 // @ts-ignore
 import pkg from '../../package.json';
+import { BpmMonitorBlockModel, BpmProcessesBlockModel } from '../client-v2/ProcessesBlockModel';
 import { BpmTaskInboxBlockModel } from '../client-v2/TaskInboxBlockModel';
+import {
+  BpmMyRequestsBlockModel,
+  BpmProcessStatusBlockModel,
+  BpmStartBlockModel,
+} from '../client-v2/RequestBlockModels';
 import { BPM_SETTINGS_KEY, BpmSettings } from './BpmSettings';
+import { ConnectMenuPage } from './ConnectMenuPage';
+import { InstancesPage } from './InstancePage';
 import { MonitorPage } from './MonitorPage';
+import { ProcessDesignerPage } from './ProcessDesignerPage';
+import { ProcessPage } from './ProcessPage';
 import { VersionsPage } from './VersionsPage';
 import { WorkingCalendarPage } from './WorkingCalendarPage';
 
@@ -32,13 +42,39 @@ export class PluginBpmClient extends Plugin {
       Component: () => <MonitorPage api={this.app.apiClient} />,
       aclSnippet: 'pm.bpm',
     });
+    // The diagram of one process with the numbers of each step (STORY-097).
+    this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.process`, {
+      title: `{{t("Process diagram", { ns: "${pkg.name}" })}}`,
+      Component: () => <ProcessPage api={this.app.apiClient} />,
+      aclSnippet: 'pm.bpm',
+    });
+    // The process instances and the page of one instance (STORY-098), behind the snippet «manage instances».
+    this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.instances`, {
+      title: `{{t("Process instances", { ns: "${pkg.name}" })}}`,
+      Component: () => <InstancesPage api={this.app.apiClient} />,
+      aclSnippet: 'pm.bpm.instances',
+    });
     // The working calendar and holidays of task deadlines (STORY-102), the third tab.
     this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.calendar`, {
       title: `{{t("Working calendar", { ns: "${pkg.name}" })}}`,
       Component: () => <WorkingCalendarPage api={this.app.apiClient} />,
       aclSnippet: 'pm.bpm',
     });
-    // The versions of a process and the migration of its instances (STORY-105), the fourth tab.
+    // The wizard that puts a process in a menu (STORY-100), the fourth tab.
+    this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.menus`, {
+      title: `{{t("Connect to a menu", { ns: "${pkg.name}" })}}`,
+      Component: () => <ConnectMenuPage api={this.app.apiClient} />,
+      aclSnippet: 'pm.bpm',
+    });
+
+    // The process designer (STORY-103), a tab of its own; deploying needs the snippet pm.bpm.deploy as well.
+    this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.designer`, {
+      title: `{{t("Process design", { ns: "${pkg.name}" })}}`,
+      Component: () => <ProcessDesignerPage api={this.app.apiClient} />,
+      aclSnippet: 'pm.bpm',
+    });
+
+    // The versions of a process and the migration of its instances (STORY-105), a tab of its own.
     this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.versions`, {
       title: `{{t("Versions and migration", { ns: "${pkg.name}" })}}`,
       Component: () => <VersionsPage api={this.app.apiClient} />,
@@ -80,8 +116,16 @@ export class PluginBpmClient extends Plugin {
       }
     }
 
-    // The task inbox block of modern pages (STORY-082).
-    this.flowEngine.registerModels({ BpmTaskInboxBlockModel });
+    // The task inbox block of modern pages (STORY-082), the start, requests and status blocks (STORY-100), and the
+    // process management and monitoring blocks of the «Processes» menu (STORY-096).
+    this.flowEngine.registerModels({
+      BpmTaskInboxBlockModel,
+      BpmStartBlockModel,
+      BpmMyRequestsBlockModel,
+      BpmProcessStatusBlockModel,
+      BpmProcessesBlockModel,
+      BpmMonitorBlockModel,
+    });
   }
 }
 

@@ -2,6 +2,7 @@ import { engineMessage } from './camunda8';
 import { BpmEngine, BpmEngineError, MigrationMapping, MigrationResult, ProcessDefinition } from './engine';
 import { autoMapping, instanceProblems, mappingProblems, ModelElement, parseModel, Problem } from './migration';
 import type { PluginBpmServer } from './plugin';
+import { HISTORY_COLLECTION } from './instances';
 import { INSTANCES_COLLECTION, OPEN_STATUSES, PROCESSES_COLLECTION } from './registry';
 
 export const MIGRATIONS_COLLECTION = 'bpmMigrations';
@@ -107,7 +108,7 @@ export class BpmVersions {
       return { builder: 'nocobase', migratable: false, versions };
     }
     const engine = await this.bpm.getEngine();
-    const definitions = await engine.processVersions(process.get('key'));
+    const definitions = await engine.listVersions(process.get('key'));
     const stopped = versionsOf(process);
     const open = await this.openCounts(process);
     const versions: VersionRow[] = definitions.map((definition, index) => ({
@@ -137,7 +138,7 @@ export class BpmVersions {
       throw new BpmEngineError('A workflow of NocoBase is stopped by turning off its version');
     }
     const engine = await this.bpm.getEngine();
-    const definitions = await engine.processVersions(process.get('key'));
+    const definitions = await engine.listVersions(process.get('key'));
     if (!definitions.some((definition) => definition.version === version)) {
       throw new BpmEngineError('There is no version {{version}} of this process', { version }, 404);
     }
@@ -165,7 +166,7 @@ export class BpmVersions {
       .getRepository(PROCESSES_COLLECTION)
       .findOne({ filter: { builder: 'camunda', key: processKey } });
     if (!process || !versionsOf(process).length) return;
-    const [latest] = await engine.processVersions(processKey);
+    const [latest] = await engine.listVersions(processKey);
     if (latest && versionsOf(process).includes(latest.version)) {
       throw new BpmEngineError(
         'Version {{version}} of {{process}} is stopped; it takes no new request',
@@ -182,7 +183,7 @@ export class BpmVersions {
     if (!sourceId || !targetId || sourceId === targetId) {
       throw new BpmEngineError('Choose two different versions of the process');
     }
-    const all = await engine.processVersions(process.get('key'));
+    const all = await engine.listVersions(process.get('key'));
     const find = (id: string): ProcessDefinition => {
       const found = all.find((definition) => definition.id === id);
       if (!found) throw new BpmEngineError('There is no version {{version}} of this process', { version: id }, 404);
@@ -457,6 +458,22 @@ export class BpmVersions {
       },
     });
     for (const item of changed) {
+      // The history of the instance (STORY-098) tells who moved it, or why it stayed.
+      await this.db.getRepository(HISTORY_COLLECTION).create({
+        values: {
+          builder: 'camunda',
+          instanceId: item.instanceId,
+          kind: 'migrate',
+          userId: fresh.get('createdById') ?? null,
+          reason: item.status === 'migrated' ? null : item.error,
+          detail: {
+            migrationId: fresh.get('id'),
+            from: fresh.get('sourceVersion'),
+            to: fresh.get('targetVersion'),
+            ok: item.status === 'migrated',
+          },
+        },
+      });
       if (item.status === 'migrated') {
         await this.bpm.events.note('instance.migrate', fields(item));
         // The row of the instance takes its new version and steps.

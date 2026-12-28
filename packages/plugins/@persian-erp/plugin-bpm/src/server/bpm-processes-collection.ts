@@ -18,6 +18,9 @@ export default defineCollection({
     // The key of the module the process belongs to (plugin-modules).
     { type: 'string', name: 'module' },
     { type: 'text', name: 'description' },
+    // The collection of the record a start makes (STORY-100): the form of «Start a process» writes it, and the record
+    // is the business key `<collection>:<id>`. For a NocoBase workflow, its own collection when this is empty.
+    { type: 'string', name: 'collection' },
     { type: 'belongsTo', name: 'owner', target: 'users', foreignKey: 'ownerId' },
     // The roles that may start it.
     {
@@ -31,6 +34,9 @@ export default defineCollection({
       targetKey: 'name',
     },
     { type: 'boolean', name: 'enabled', defaultValue: true },
+    // Where the process is in the menu: the schemaUid of its menu item, such as the page its requests are written on.
+    // An ERP module carries it with the process (STORY-106).
+    { type: 'string', name: 'menuSchemaUid' },
     // The deadline of each step (STORY-102), by its ID in the BPMN model or the key of the workflow's node: a duration
     // of working days and hours such as {"approve": "P2D", "check": "PT4H"}, counted on the process's calendar.
     { type: 'json', name: 'deadlines' },

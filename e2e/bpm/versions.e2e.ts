@@ -133,7 +133,7 @@ test('moves the open instances of the first version with a pair made by hand', a
   await dialog.getByRole('button', { name: 'انتقال', exact: true }).click();
   await page.locator('.ant-popconfirm:visible .ant-popconfirm-buttons .ant-btn-primary').click();
   await expect(page.getByText('انتقال آغاز شد')).toBeVisible();
-  const migration = page.getByRole('row').filter({ hasText: 'انجام‌شده' }).first();
+  const migration = page.getByRole('row').filter({ hasText: 'تمام‌شده' }).first();
   await expect(migration).toBeVisible({ timeout: 90000 });
 
   for (const id of instances) {
