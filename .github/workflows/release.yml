@@ -49,10 +49,13 @@ jobs:
         run: git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git tag "$TAG"
       - name: Release notes
         run: node tools/release notes "$TAG" > release-notes.md && cat release-notes.md
+      # The image and the plugin tarball bundle what yarn.lock pins (STORY-109).
+      - name: yarn.lock matches the package.json files
+        run: node tools/check-lockfile
       - name: Install
         run: |
           cp .env.example .env
-          yarn install --ignore-engines --network-timeout 600000
+          yarn install --frozen-lockfile --ignore-engines --network-timeout 600000
       # The plugin carries the release version, so the plugin manager shows which release is installed.
       - name: Set the plugin version
         working-directory: packages/plugins/@persian-erp/plugin-fa

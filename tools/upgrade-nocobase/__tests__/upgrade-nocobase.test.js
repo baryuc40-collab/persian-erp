@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { bumpPackageJson, checkTarget, compareLicense, run } = require('..');
+const { bumpPackageJson, checkTarget, compareLicense, lockStatus, run } = require('..');
 
 const LOCALES = 'packages/plugins/@persian-erp/plugin-fa/locales/fa-IR';
 
@@ -24,7 +24,9 @@ function makeRepo() {
   });
   write('node_modules/@nocobase/plugin-acl/dist/locale/en-US.json', { Roles: 'Roles', Old: 'Old' });
   write(`${LOCALES}/acl.json`, { Roles: 'نقش‌ها', Fresh: 'تازه' });
+  write('yarn.lock', '"@nocobase/app@2.2.22":\n  version "2.2.22"\n');
   const install = () => {
+    write('yarn.lock', '"@nocobase/app@2.2.24":\n  version "2.2.24"\n');
     write('node_modules/@nocobase/plugin-acl/dist/locale/en-US.json', {
       Roles: 'Roles',
       Fresh: 'Fresh',
@@ -92,6 +94,8 @@ test('an upgrade rewrites the versions, installs and lists the new keys', () => 
     assert.match(out, /- new\n {2}- \[ \] Hello/);
     assert.match(out, /Removed keys: 1/);
     assert.match(out, /- acl: Old/);
+    assert.match(out, /yarn.lock: updated; commit it with package.json/);
+    assert.match(repo.read('yarn.lock'), /@nocobase\/app@2.2.24/);
     assert.match(out, /LICENSE.txt: unchanged/);
     assert.strictEqual(repo.read('report.md').trim(), out.slice(out.indexOf('# NocoBase')).trim());
   } finally {
@@ -131,6 +135,13 @@ test('after a failed install, the same command resumes with the old keys', () =>
   } finally {
     repo.cleanup();
   }
+});
+
+test('yarn.lock status in the report', () => {
+  assert.strictEqual(lockStatus('a', 'b', true), 'updated; commit it with package.json');
+  assert.strictEqual(lockStatus('a', 'a', true), 'unchanged');
+  assert.match(lockStatus('a', null, true), /missing/);
+  assert.match(lockStatus('a', 'a', false), /--skip-install/);
 });
 
 test('usage errors', () => {
