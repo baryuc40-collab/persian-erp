@@ -3,6 +3,7 @@ import path from 'path';
 import { Camunda8Engine } from '../camunda8';
 import { BpmEngine, BpmEngineError } from '../engine';
 import { EngineSettings, engineRequest } from '../http';
+import { parseModel } from '../migration';
 import { OperatonEngine } from '../operaton';
 
 // The contract of BpmEngine (decision 0008, section 4) against real engines: each adapter whose engine is given runs
@@ -40,6 +41,34 @@ const messageModel = (camunda8: boolean) => ({
   </bpmn:process>
 </bpmn:definitions>`,
 });
+
+// Two versions of one process for the migration (STORY-105): the second adds a step after «بررسی». The run's own token
+// makes each file new, so every run deploys two new versions.
+const migrationModel = (camunda8: boolean, run: string, second: boolean) => {
+  const userTask = camunda8 ? '<bpmn:extensionElements><zeebe:userTask /></bpmn:extensionElements>' : '';
+  const steps = second
+    ? `<bpmn:userTask id="review" name="بررسی">${userTask}</bpmn:userTask>
+    <bpmn:sequenceFlow id="f2" sourceRef="review" targetRef="approve" />
+    <bpmn:userTask id="approve" name="تأیید">${userTask}</bpmn:userTask>
+    <bpmn:sequenceFlow id="f3" sourceRef="approve" targetRef="end" />`
+    : `<bpmn:userTask id="review" name="بررسی">${userTask}</bpmn:userTask>
+    <bpmn:sequenceFlow id="f2" sourceRef="review" targetRef="end" />`;
+  return {
+    name: 'migration-contract.bpmn',
+    content: `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" xmlns:operaton="http://operaton.org/schema/1.0/bpmn" targetNamespace="https://persian-erp.example/bpmn" id="defs">
+  <bpmn:process id="bpm_migration_contract" name="انتقال" isExecutable="true"${
+    camunda8 ? '' : ' operaton:historyTimeToLive="1"'
+  }>
+    <bpmn:documentation>${run}-${second ? 2 : 1}</bpmn:documentation>
+    <bpmn:startEvent id="start" />
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="review" />
+    ${steps}
+    <bpmn:endEvent id="end" />
+  </bpmn:process>
+</bpmn:definitions>`,
+  };
+};
 
 interface EngineCase {
   name: string;
@@ -539,6 +568,71 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
   }, 120000);
 
   // Operaton's model has no due date on its approval tasks (documented limitation, decision left open in STORY-107).
+  it('lists the versions of a process, reads their models and moves instances between them (STORY-105)', async () => {
+    const camunda8 = engineCase.name === 'Camunda 8';
+    const first = await engine.deploy('migration-contract', [migrationModel(camunda8, run, false)]);
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      ids.push((await engine.start('bpm_migration_contract', `migration:${run}-${i}`)).instanceId);
+    }
+    const second = await engine.deploy('migration-contract', [migrationModel(camunda8, run, true)]);
+    const [from] = first.processes;
+    const [to] = second.processes;
+    expect(to.version).toBe(from.version + 1);
+
+    const versions = await later(async () => {
+      const found = await engine.processVersions('bpm_migration_contract');
+      expect(found[0]).toMatchObject({ id: to.id, version: to.version });
+      return found;
+    });
+    expect(versions.map((v) => v.version)).toEqual([...versions.map((v) => v.version)].sort((a, b) => b - a));
+    expect(versions.find((v) => v.id === from.id)).toMatchObject({ version: from.version });
+
+    const elements = parseModel(await engine.getModel(to.id), 'bpm_migration_contract');
+    expect(elements.filter((e) => e.type === 'userTask').map((e) => e.id)).toEqual(['review', 'approve']);
+    expect(elements.find((e) => e.id === 'review')).toMatchObject({ userTask: camunda8 ? 'camunda' : 'job' });
+
+    await later(async () => expect((await engine.versionInstances(from.id)).sort()).toEqual([...ids].sort()));
+    for (const id of ids) await later(async () => expect(await engine.activeElements(id)).toContain('review'));
+    expect(await engine.activeElements(engineCase.unknownInstance)).toEqual([]);
+
+    const plan = { sourceDefinitionId: from.id, targetDefinitionId: to.id, mappings: [{ source: 'review', target: 'review' }] };
+    // One instance at once, and a pair to a step the target does not have, refused for that instance alone.
+    expect(await engine.migrate(plan, [ids[0]])).toEqual({
+      batchId: null,
+      results: [{ instanceId: ids[0], ok: true, error: null }],
+    });
+    const refused = await engine.migrate({ ...plan, mappings: [{ source: 'review', target: 'nothing' }] }, [ids[1]]);
+    expect(refused.results).toEqual([{ instanceId: ids[1], ok: false, error: expect.any(String) }]);
+
+    // Several at once: a batch operation of Camunda 8, followed until the engine has seen to each of them.
+    const many = await engine.migrate(plan, ids.slice(1));
+    let results = many.results;
+    if (many.batchId) {
+      results = await eventually(
+        engineCase,
+        async () => {
+          const batch = await engine.migrationBatch(many.batchId);
+          expect(batch.done).toBe(true);
+          return batch.results;
+        },
+        60000,
+      );
+    } else {
+      expect(await engine.migrationBatch('none')).toMatchObject({ done: true, results: [] });
+    }
+    expect(results.sort((a, b) => a.instanceId.localeCompare(b.instanceId))).toEqual(
+      ids
+        .slice(1)
+        .sort()
+        .map((instanceId) => ({ instanceId, ok: true, error: null })),
+    );
+    for (const id of ids) {
+      await later(async () => expect(await engine.getInstance(id)).toMatchObject({ version: to.version, status: 'active' }));
+    }
+    await later(async () => expect(await engine.versionInstances(from.id)).toEqual([]));
+  }, 120000);
+
   it.runIf(engineCase.name === 'Camunda 8')(
     'schedules a due date on the manager approval task (STORY-107)',
     async () => {

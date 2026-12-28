@@ -595,10 +595,14 @@ export class PluginBpmServer extends Plugin {
     const values = (ctx.action.params.values || {}) as Record<string, unknown>;
     const source = String(values.source ?? '').trim();
     const target = String(values.target ?? '').trim();
+    // The reasons and notes are in the language of the page that asks.
+    const tr = (message: string, more?: Record<string, unknown>) => this.tr(ctx, message, more);
     ctx.body = await this.withVersions(ctx, async () => {
       const process = await this.versions.process(values.processId);
-      if (step === 'plan') return this.versions.plan(process, source, target);
-      if (step === 'preview') return this.versions.preview(process, source, target, values.mappings, values.instanceIds);
+      if (step === 'plan') return this.versions.plan(process, source, target, tr);
+      if (step === 'preview') {
+        return this.versions.preview(process, source, target, values.mappings, values.instanceIds, tr);
+      }
       return this.versions.migrate(
         process,
         source,
@@ -606,6 +610,7 @@ export class PluginBpmServer extends Plugin {
         values.mappings,
         values.instanceIds,
         ctx.state.currentUser?.id ?? null,
+        tr,
       );
     });
     await next();

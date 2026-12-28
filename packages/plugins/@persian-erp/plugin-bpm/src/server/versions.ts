@@ -1,13 +1,6 @@
 import { engineMessage } from './camunda8';
 import { BpmEngine, BpmEngineError, MigrationMapping, MigrationResult, ProcessDefinition } from './engine';
-import {
-  autoMapping,
-  instanceProblems,
-  mappingProblems,
-  ModelElement,
-  parseModel,
-  Problem,
-} from './migration';
+import { autoMapping, instanceProblems, mappingProblems, ModelElement, parseModel, Problem } from './migration';
 import type { PluginBpmServer } from './plugin';
 import { INSTANCES_COLLECTION, OPEN_STATUSES, PROCESSES_COLLECTION } from './registry';
 
@@ -25,6 +18,8 @@ export interface VersionsOptions {
 const DEFAULTS: VersionsOptions = { interval: 3000, concurrency: 8, maxInstances: 5000 };
 
 type Row = { get(name: string): any; toJSON(): Record<string, any> };
+/** Puts a message into words: the language of the request when there is one, else the install's. */
+export type Translate = (message: string, values?: Record<string, unknown>) => Promise<string> | string;
 
 interface Item {
   instanceId: string;
@@ -80,8 +75,8 @@ export class BpmVersions {
     return this.db.getRepository(MIGRATIONS_COLLECTION);
   }
 
-  private t(problem: Problem) {
-    return this.bpm.translate(problem.message, problem.values);
+  private get install(): Translate {
+    return (message, values) => this.bpm.translate(message, values);
   }
 
   async process(processId: unknown) {
@@ -198,7 +193,10 @@ export class BpmVersions {
 
   private async models(engine: BpmEngine, process: Row, source: ProcessDefinition, target: ProcessDefinition) {
     const [sourceXml, targetXml] = await Promise.all([engine.getModel(source.id), engine.getModel(target.id)]);
-    return { sourceElements: parseModel(sourceXml, process.get('key')), targetElements: parseModel(targetXml, process.get('key')) };
+    return {
+      sourceElements: parseModel(sourceXml, process.get('key')),
+      targetElements: parseModel(targetXml, process.get('key')),
+    };
   }
 
   /** The pairs the given ones leave as they are, and those the model's elements need checked. */
@@ -220,14 +218,16 @@ export class BpmVersions {
     return result;
   }
 
-  private async translated(problems: Map<string, Problem[]>) {
+  private async translated(problems: Map<string, Problem[]>, tr: Translate) {
     const result: Record<string, string[]> = {};
-    for (const [id, list] of problems) result[id] = await Promise.all(list.map((problem) => this.t(problem)));
+    for (const [id, list] of problems) {
+      result[id] = await Promise.all(list.map((problem) => tr(problem.message, problem.values)));
+    }
     return result;
   }
 
   /** The elements of both versions and the pairs made from the same IDs, which the manager may change. */
-  async plan(process: Row, sourceId: string, targetId: string) {
+  async plan(process: Row, sourceId: string, targetId: string, tr: Translate = this.install) {
     const engine = await this.bpm.getEngine();
     const { source, target } = await this.definitions(engine, process, sourceId, targetId);
     const { sourceElements, targetElements } = await this.models(engine, process, source, target);
@@ -237,7 +237,7 @@ export class BpmVersions {
       source: { definitionId: source.id, version: source.version, elements: sourceElements },
       target: { definitionId: target.id, version: target.version, elements: targetElements },
       mappings,
-      problems: await this.translated(problems),
+      problems: await this.translated(problems, tr),
     };
   }
 
@@ -258,7 +258,14 @@ export class BpmVersions {
    * Which open instances of the source version can move with these pairs, and why the others cannot: each element
    * where an instance waits now, read from the engine, needs a pair that follows the rules of the engine.
    */
-  async preview(process: Row, sourceId: string, targetId: string, givenMappings: unknown, instanceIds?: unknown) {
+  async preview(
+    process: Row,
+    sourceId: string,
+    targetId: string,
+    givenMappings: unknown,
+    instanceIds?: unknown,
+    tr: Translate = this.install,
+  ) {
     const engine = await this.bpm.getEngine();
     const { source, target } = await this.definitions(engine, process, sourceId, targetId);
     const { sourceElements, targetElements } = await this.models(engine, process, source, target);
@@ -281,10 +288,10 @@ export class BpmVersions {
       const reasons = active.length
         ? await Promise.all(
             instanceProblems(active, sourceElements, targetElements, mappings, problems, target.version).map((p) =>
-              this.t(p),
+              tr(p.message, p.values),
             ),
           )
-        : [await this.bpm.translate('The instance no longer runs')];
+        : [await tr('The instance no longer runs')];
       return {
         instanceId,
         businessKey: keys.get(instanceId) ?? null,
@@ -295,17 +302,15 @@ export class BpmVersions {
     const notes =
       (await this.bpm.settings()).engine === 'camunda8'
         ? [
-            await this.bpm.translate(
-              'Open user tasks go to the assignee the new version gives them; the current assignee is not kept',
-            ),
-            await this.bpm.translate('The instances that a call activity started stay on their own version'),
+            await tr('Open user tasks go to the assignee the new version gives them; the current assignee is not kept'),
+            await tr('The instances that a call activity started stay on their own version'),
           ]
         : [];
     return {
       source: { definitionId: source.id, version: source.version },
       target: { definitionId: target.id, version: target.version },
       mappings,
-      problems: await this.translated(problems),
+      problems: await this.translated(problems, tr),
       total: items.length,
       migratable: items.filter((item) => !item.reasons.length),
       blocked: items.filter((item) => item.reasons.length),
@@ -325,8 +330,16 @@ export class BpmVersions {
    * Moves the open instances of the source version that the preview lets move, now: the others stay where they are
    * with their reasons. Returns the row of the migration, which a batch of Camunda 8 completes later.
    */
-  async migrate(process: Row, sourceId: string, targetId: string, mappings: unknown, instanceIds: unknown, userId: unknown) {
-    const preview = await this.preview(process, sourceId, targetId, mappings, instanceIds);
+  async migrate(
+    process: Row,
+    sourceId: string,
+    targetId: string,
+    mappings: unknown,
+    instanceIds: unknown,
+    userId: unknown,
+    tr: Translate = this.install,
+  ) {
+    const preview = await this.preview(process, sourceId, targetId, mappings, instanceIds, tr);
     if (!preview.migratable.length) {
       throw new BpmEngineError('No instance of version {{version}} can move with these pairs', {
         version: preview.source.version,
@@ -361,8 +374,9 @@ export class BpmVersions {
         failed: 0,
         skipped: preview.blocked.length,
         results,
-        createdById: userId ?? null,
       },
+      // createdBy comes from the request's user.
+      context: { state: { currentUser: userId ? { id: userId } : null } },
     });
     const engine = await this.bpm.getEngine();
     const plan = {
@@ -393,9 +407,13 @@ export class BpmVersions {
       // The engine took none of them: every one failed with its word.
       const message =
         error instanceof BpmEngineError && error.values.message === undefined
-          ? await this.bpm.translate(error.message, error.values)
+          ? await tr(error.message, error.values)
           : engineMessage(error);
-      await this.finish(row, ids.map((instanceId) => ({ instanceId, ok: false, error: message })), message);
+      await this.finish(
+        row,
+        ids.map((instanceId) => ({ instanceId, ok: false, error: message })),
+        message,
+      );
       return this.migrations.findOne({ filterByTk: row.get('id') });
     }
     if (answer.batchId) {

@@ -400,7 +400,11 @@ export const VersionsPage = ({ api }: { api: VersionsApi }) => {
                       render: (_: unknown, row: VersionRow) => (
                         <Space wrap>
                           {row.stopped ? (
-                            <Button size="small" loading={stopping === row.version} onClick={() => setStopped(row, false)}>
+                            <Button
+                              size="small"
+                              loading={stopping === row.version}
+                              onClick={() => setStopped(row, false)}
+                            >
                               {t('Let it start again')}
                             </Button>
                           ) : (
@@ -610,9 +614,16 @@ export const VersionsPage = ({ api }: { api: VersionsApi }) => {
           {preview && (
             <Card size="small" title={t('Preview')}>
               <Space size="large" wrap>
-                <Statistic title={t('Open instances of version {{version}}', { version: source?.version })} value={preview.total} />
+                <Statistic
+                  title={t('Open instances of version {{version}}', { version: source?.version })}
+                  value={preview.total}
+                />
                 <Statistic title={t('Will move')} value={preview.migratable.length} valueStyle={{ color: '#389e0d' }} />
-                <Statistic title={t('Will not move')} value={preview.blocked.length} valueStyle={{ color: '#cf1322' }} />
+                <Statistic
+                  title={t('Will not move')}
+                  value={preview.blocked.length}
+                  valueStyle={{ color: '#cf1322' }}
+                />
               </Space>
               {preview.notes.map((note) => (
                 <Alert key={note} type="info" showIcon message={note} style={{ marginBlockStart: 12 }} />
@@ -627,7 +638,11 @@ export const VersionsPage = ({ api }: { api: VersionsApi }) => {
                   columns={[
                     { title: t('Instance'), dataIndex: 'instanceId' },
                     { title: t('Business key'), dataIndex: 'businessKey', render: (key) => key || '-' },
-                    { title: t('Current step'), dataIndex: 'steps', render: (steps: string[]) => steps.join('، ') || '-' },
+                    {
+                      title: t('Current step'),
+                      dataIndex: 'steps',
+                      render: (steps: string[]) => steps.join('، ') || '-',
+                    },
                     {
                       title: t('Reason'),
                       dataIndex: 'reasons',
