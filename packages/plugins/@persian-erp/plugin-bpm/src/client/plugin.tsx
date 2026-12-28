@@ -13,6 +13,7 @@ import { BPM_SETTINGS_KEY, BpmSettings } from './BpmSettings';
 import { ConnectMenuPage } from './ConnectMenuPage';
 import { InstancesPage } from './InstancePage';
 import { MonitorPage } from './MonitorPage';
+import { ProcessDesignerPage } from './ProcessDesignerPage';
 import { ProcessPage } from './ProcessPage';
 import { WorkingCalendarPage } from './WorkingCalendarPage';
 
@@ -62,6 +63,13 @@ export class PluginBpmClient extends Plugin {
     this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.menus`, {
       title: `{{t("Connect to a menu", { ns: "${pkg.name}" })}}`,
       Component: () => <ConnectMenuPage api={this.app.apiClient} />,
+      aclSnippet: 'pm.bpm',
+    });
+
+    // The process designer (STORY-103), a tab of its own; deploying needs the snippet pm.bpm.deploy as well.
+    this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.designer`, {
+      title: `{{t("Process design", { ns: "${pkg.name}" })}}`,
+      Component: () => <ProcessDesignerPage api={this.app.apiClient} />,
       aclSnippet: 'pm.bpm',
     });
 
