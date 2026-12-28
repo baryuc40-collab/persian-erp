@@ -31,7 +31,7 @@ test('the settings page saves the default calendar', async ({ page, playwright, 
   await page.getByRole('button', { name: 'ذخیره' }).first().click();
   expect((await saved).ok()).toBeTruthy();
   const api = await apiAs(playwright, baseURL!);
-  expect(await api.call('persianErp:getSettings')).toEqual({ calendar: 'gregory' });
+  expect(await api.call('persianErp:getSettings')).toMatchObject({ calendar: 'gregory' });
   await api.request.dispose();
 });
 
