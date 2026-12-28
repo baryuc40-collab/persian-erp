@@ -17,6 +17,7 @@ import {
   ProcessStatistics,
   refused,
   ServiceTask,
+  TaskQuery,
   tally,
   UserTask,
   Variables,
@@ -377,6 +378,7 @@ export class Camunda8Engine implements BpmEngine {
       candidateGroups: row.candidateGroups || [],
       created: row.creationDate,
       dueAt: row.dueDate ?? null,
+      formReference: row.externalFormReference ?? null,
     };
   }
 
@@ -392,6 +394,73 @@ export class Camunda8Engine implements BpmEngine {
       sort: [{ field: 'creationDate', order: 'desc' }],
     });
     return Promise.all(rows.filter((row) => !this.hidden(String(row.userTaskKey))).map((row) => this.userTask(row)));
+  }
+
+  // The search filter of an inbox query. Tested on 8.10.7: $or takes a list of filters, and $exists false is a task
+  // that nobody has taken.
+  private taskFilter(query: TaskQuery): Row | null {
+    const filter: Row = { state: { $in: OPEN_TASK_STATES } };
+    const mine = query.assignee ? { assignee: query.assignee } : null;
+    const group = query.candidateGroups.length ? { candidateGroup: { $in: query.candidateGroups } } : null;
+    if (query.scope === 'mine') {
+      if (!mine) return null;
+      Object.assign(filter, mine);
+    } else if (query.scope === 'group') {
+      if (!group) return null;
+      Object.assign(filter, group);
+    } else {
+      const either = [mine, group].filter(Boolean);
+      if (!either.length) return null;
+      if (either.length === 1) Object.assign(filter, either[0]);
+      else filter.$or = either;
+    }
+    if (query.unassigned) filter.assignee = { $exists: false };
+    if (query.dueBefore) filter.dueDate = { $lt: query.dueBefore };
+    if (query.processKey) filter.processDefinitionId = query.processKey;
+    return filter;
+  }
+
+  async searchUserTasks(query: TaskQuery, page: { offset: number; limit: number }) {
+    const filter = this.taskFilter(query);
+    if (!filter) return { items: [] as UserTask[], total: 0 };
+    const result = await this.call<Row>('POST', '/user-tasks/search', {
+      filter,
+      sort: [{ field: 'creationDate', order: 'desc' }],
+      page: { from: page.offset, limit: page.limit },
+    });
+    const rows: Row[] = (result?.items || []).filter((row: Row) => !this.hidden(String(row.userTaskKey)));
+    // A task completed here a moment ago is still counted by the search; it is taken off the total too.
+    const hidden = (result?.items || []).length - rows.length;
+    const total = Math.max(0, Number(result?.page?.totalItems ?? rows.length) - hidden);
+    return { items: await Promise.all(rows.map((row) => this.userTask(row))), total };
+  }
+
+  async countUserTasks(query: TaskQuery) {
+    const filter = this.taskFilter(query);
+    if (!filter) return 0;
+    const result = await this.call<Row>('POST', '/user-tasks/search', { filter, page: { from: 0, limit: 1 } });
+    return Number(result?.page?.totalItems ?? 0);
+  }
+
+  // Tested on 8.10.7: an assignment that may not override is a claim, which the engine lets a user do only for
+  // themselves, not the service user for them. So the plugin assigns, after it looks whether someone took the task;
+  // two users who take it in the same moment are not told apart.
+  async claimUserTask(taskId: string, assignee: string) {
+    const row = await this.call<Row>('GET', `/user-tasks/${encodeURIComponent(taskId)}`);
+    if (row?.assignee && row.assignee !== assignee) {
+      const taken = new BpmEngineError('Someone else has taken this task', {}, 409);
+      taken.code = 'TAKEN';
+      throw taken;
+    }
+    await this.call('POST', `/user-tasks/${encodeURIComponent(taskId)}/assignment`, {
+      assignee,
+      allowOverride: true,
+      action: 'assign',
+    });
+  }
+
+  async unclaimUserTask(taskId: string) {
+    await this.call('DELETE', `/user-tasks/${encodeURIComponent(taskId)}/assignee`);
   }
 
   async getUserTask(taskId: string) {

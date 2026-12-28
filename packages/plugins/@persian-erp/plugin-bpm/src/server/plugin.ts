@@ -164,6 +164,9 @@ export class PluginBpmServer extends Plugin {
   /** The deadlines of tasks on the working calendars and holidays, bpmCalendars and bpmHolidays (STORY-102). */
   deadlines = new BpmDeadlines(this);
 
+  /** The task inbox, and the counter of its tasks in the task center of plugin-workflow (STORY-082, STORY-101). */
+  inbox = new TaskInbox(this);
+
   /** The BPMN models of the process designer, bpmDesigns, and their deployment (STORY-103). */
   designer = new BpmDesigner(this);
 
@@ -247,7 +250,11 @@ export class PluginBpmServer extends Plugin {
       ],
     });
     // Open to every signed-in user; the actions return and accept only the user's own tasks (STORY-082).
-    this.app.acl.allow(TASKS_RESOURCE, ['list', 'get', 'complete'], 'loggedIn');
+    this.app.acl.allow(
+      TASKS_RESOURCE,
+      ['list', 'listMine', 'stats', 'get', 'claim', 'unclaim', 'complete'],
+      'loggedIn',
+    );
     // The same for the requests: each action checks the start roles of the process or who may see the instance.
     this.app.acl.allow(REQUESTS_RESOURCE, ['catalog', 'start', 'mine', 'status'], 'loggedIn');
     // For Prometheus, with the key of BPM_METRICS_KEY instead of a user; off while it is not set.
@@ -406,8 +413,37 @@ export class PluginBpmServer extends Plugin {
         migrate: (ctx: Context, next: Next) => this.migrationAction(ctx, next, 'migrate'),
       },
     });
-    this.app.resourceManager.define({ name: TASKS_RESOURCE, actions: new TaskInbox(this).actions });
+    this.app.resourceManager.define({ name: TASKS_RESOURCE, actions: this.inbox.actions });
     this.app.resourceManager.define({ name: REQUESTS_RESOURCE, actions: this.requests.actions });
+    this.listenTasks();
+  }
+
+  /**
+   * Keeps the counter of the task center (STORY-101) fresh: when the menu reads it, the signed-in user's count of
+   * engine tasks is read first, waiting 3 seconds at most; and when an instance's open tasks change, its groups and
+   * assignees are counted again.
+   */
+  private listenTasks() {
+    this.app.resourceManager.use(
+      async (ctx: Context, next: Next) => {
+        const { resourceName, actionName } = ctx.action || {};
+        const userId = ctx.state.currentUser?.id;
+        if (resourceName === 'userWorkflowTasks' && actionName === 'listMine' && userId) {
+          await this.inbox.freshStats(String(userId));
+        }
+        await next();
+      },
+      { tag: 'bpm-task-stats', after: 'acl' },
+    );
+    this.db.on(`${INSTANCES_COLLECTION}.afterSave`, (model: any) => {
+      if (model.get('builder') !== 'camunda') return;
+      if (!model.changed('assigneeId') && !model.changed('candidateGroups') && !model.changed('status')) return;
+      const groups = [...(model.get('candidateGroups') || []), ...(model.previous('candidateGroups') || [])];
+      const users = [model.get('assigneeId'), model.previous('assigneeId')].filter(Boolean).map(String);
+      this.inbox.afterChange(users, [...new Set(groups)] as string[]).catch(() => undefined);
+    });
+    this.app.on('beforeStop', () => this.inbox.stop());
+    this.app.on('beforeDestroy', () => this.inbox.stop());
   }
 
   /**

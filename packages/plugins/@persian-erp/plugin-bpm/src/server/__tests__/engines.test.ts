@@ -509,6 +509,76 @@ describe.each(GIVEN)('BpmEngine contract: $name', (engineCase) => {
     await expect(engine.setTaskDueDate(task.id, dueAt)).resolves.toBeUndefined();
   }, 60000);
 
+  it('pages the inbox, counts it, and lets one user take a group task and give it back (STORY-101)', async () => {
+    // Users of this run only, so the tasks of other tests and earlier runs stay out of the counts.
+    const ana = `ana-${run}`;
+    const bob = `bob-${run}`;
+    const tasks = [];
+    for (const id of [30, 31, 32]) {
+      await engine.start('purchase_request', key(id), { recordId: id, needsFinance: false });
+      tasks.push(await openTask(key(id)));
+    }
+    const mine = { scope: 'mine' as const, assignee: ana, candidateGroups: [] };
+    const free = { scope: 'group' as const, assignee: ana, candidateGroups: ['purchase_manager'], unassigned: true };
+    const freeBefore = await later(async () => {
+      const count = await engine.countUserTasks(free);
+      expect(count).toBeGreaterThanOrEqual(3);
+      return count;
+    });
+
+    for (const task of tasks) await engine.claimUserTask(task.id, ana);
+    const claimed = await later(async () => {
+      const page = await engine.searchUserTasks(mine, { offset: 0, limit: 2 });
+      expect(page.total).toBe(3);
+      return page;
+    });
+    // Newest first, two to a page.
+    expect(claimed.items.map((t) => t.id)).toEqual([tasks[2].id, tasks[1].id]);
+    expect(claimed.items[0]).toMatchObject({ assignee: ana, candidateGroups: ['purchase_manager'] });
+    expect((await engine.searchUserTasks(mine, { offset: 2, limit: 2 })).items.map((t) => t.id)).toEqual([tasks[0].id]);
+    expect(await engine.countUserTasks(mine)).toBe(3);
+    await later(async () => expect(await engine.countUserTasks(free)).toBe(freeBefore - 3));
+    // A task one user took is still the group's, but nobody else can take it.
+    const group = await engine.searchUserTasks(
+      { scope: 'any', assignee: bob, candidateGroups: ['purchase_manager'] },
+      { offset: 0, limit: 1000 },
+    );
+    expect(group.items.map((t) => t.id)).toEqual(expect.arrayContaining(tasks.map((t) => t.id)));
+    await expect(engine.claimUserTask(tasks[0].id, bob)).rejects.toMatchObject({ code: 'TAKEN' });
+
+    // Late: due before now.
+    await engine.setTaskDueDate(tasks[1].id, '2026-01-01T08:00:00.000Z');
+    const late = { ...mine, dueBefore: new Date().toISOString() };
+    await later(async () => {
+      expect((await engine.searchUserTasks(late, { offset: 0, limit: 10 })).items.map((t) => t.id)).toEqual([
+        tasks[1].id,
+      ]);
+      expect(await engine.countUserTasks(late)).toBe(1);
+    });
+
+    await engine.unclaimUserTask(tasks[0].id);
+    await later(async () => {
+      expect(await engine.countUserTasks(mine)).toBe(2);
+      expect((await engine.getUserTask(tasks[0].id)).assignee).toBeNull();
+    });
+    await engine.claimUserTask(tasks[0].id, bob);
+    await later(async () => expect((await engine.getUserTask(tasks[0].id)).assignee).toBe(bob));
+    for (const task of tasks) await engine.completeUserTask(task.id, { approved: false });
+    expect(await engine.searchUserTasks(mine, { offset: 0, limit: 10 })).toMatchObject({ items: [] });
+    // The rejections end with a service task each, done here so they do not crowd the fetches of the next tests.
+    const keys = new Set([30, 31, 32].map(key));
+    const topics = [{ name: 'reject-request', lockMs: 10000 }];
+    await later(async () => {
+      for (const job of await engine.fetchServiceTasks('test-worker', topics, 100)) {
+        if (keys.has(job.businessKey)) {
+          await engine.completeServiceTask('test-worker', job.id, {});
+          keys.delete(job.businessKey);
+        }
+      }
+      expect([...keys]).toEqual([]);
+    });
+  }, 90000);
+
   it('sends a message that may come before its instance waits, once for one message ID', async () => {
     const options = { ttlMs: 60000, messageId: `contract-${run}` };
     // Camunda 8 keeps it for the instance; Operaton says nobody took it, and the outbox sends it again later.
