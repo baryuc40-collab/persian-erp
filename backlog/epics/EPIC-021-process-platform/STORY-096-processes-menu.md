@@ -2,7 +2,7 @@
 id: STORY-096
 epic: EPIC-021
 title: منوی «فرایندها» و صفحه‌ی مدیریت فرایندها
-status: in-review
+status: done
 model: sonnet
 ---
 
@@ -73,6 +73,6 @@ model: sonnet
 - **تصویر مرجع RTL** صفحه در آزمون تصویری e2e نیامد، چون صفحه به Camunda در محیط e2e نیاز دارد. بررسی دستی پس از ادغام.
 
 ## تعریف انجام‌شده
-- [x] کد و آزمون در یک PR
+- [x] کد و آزمون در یک PR ([#144](https://github.com/baryuc40-collab/persian-erp/pull/144))
 - [x] PR به این استوری لینک دارد
-- [ ] بازبینی شد و ادغام شد
+- [x] بازبینی شد و ادغام شد
