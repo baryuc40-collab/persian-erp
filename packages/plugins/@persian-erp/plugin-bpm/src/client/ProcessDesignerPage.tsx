@@ -33,7 +33,9 @@ import { useNavigate } from 'react-router-dom';
 import pkg from '../../package.json';
 import { formatDate } from '../client-v2/TaskInbox';
 import type { BpmnEditorHandle, ModelElement } from './designer/BpmnEditor';
+import { listRoles, listServiceWorkflows } from './designer/sources';
 import { newProcessXml, PROCESS_ID } from './designer/template';
+import { checkReferences } from './designer/zeebe';
 
 const BpmnEditor = React.lazy(() => import('./designer/BpmnEditor'));
 
@@ -452,6 +454,24 @@ const ModelEditor = ({
     }
   };
 
+  // The checks of the properties panel (STORY-104): the roles and workflows the model names are still in NocoBase.
+  // A list the user may not read is not checked.
+  const referenceFindings = async (): Promise<Finding[]> => {
+    const definitions = editor.current?.definitions?.();
+    if (!definitions) return [];
+    const [roles, topics] = await Promise.all([
+      listRoles(api).then((list) => list.map((role) => role.value)).catch((): undefined => undefined),
+      listServiceWorkflows(api).then((list) => list.map((workflow) => workflow.value)).catch((): undefined => undefined),
+    ]);
+    return checkReferences(definitions, { roles, topics }).map((issue) => ({
+      id: issue.elementId,
+      name: issue.name,
+      rule: 'persian-erp/references',
+      category: 'warn',
+      message: t(issue.message, issue.params),
+    }));
+  };
+
   const check = async () => {
     setBusy('check');
     try {
@@ -460,7 +480,7 @@ const ModelEditor = ({
         method: 'post',
         data: { xml: await editor.current.getXml() },
       });
-      const found: Finding[] = data?.data?.findings || [];
+      const found: Finding[] = [...(data?.data?.findings || []), ...(await referenceFindings())];
       setFindings(found);
       editor.current.mark(found);
       if (!found.length) message.success(t('The model has no errors'));
@@ -618,6 +638,7 @@ const ModelEditor = ({
             ref={editor}
             xml={xml}
             lang={lang}
+            api={api}
             onChange={onChange}
             onError={(error) =>
               setOpenError(t('The BPMN file could not be opened: {{error}}', { error: error.message }))

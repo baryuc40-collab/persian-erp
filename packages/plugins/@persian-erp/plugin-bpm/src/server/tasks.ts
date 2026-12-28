@@ -4,6 +4,7 @@
 // a user see only the tasks of their roles or the ones assigned to them (decision 0007, section 5).
 
 import type { Context, Next } from '@nocobase/actions';
+import { assigneeVariable } from '../common/process-variables';
 import type { FormField, TaskQuery, UserTask, Variables } from './engine';
 import { BpmEngineError } from './engine';
 import { decisionOf, HISTORY_COLLECTION } from './instances';
@@ -453,6 +454,8 @@ export class TaskInbox {
     const form = await this.form(ctx, task, nocobase);
     const values = ctx.action.params.values || {};
     const variables = this.formValues(ctx, form, values);
+    // Who did the step, for a later step given to the same person in the properties panel (STORY-104).
+    if (user.userId !== null) variables[assigneeVariable(task.taskKey)] = user.userId;
     const finish = () =>
       // The names of the fields go in the log, never their values.
       this.plugin.withEngine(ctx, 'task.complete', (engine) => engine.completeUserTask(task.id, variables), {

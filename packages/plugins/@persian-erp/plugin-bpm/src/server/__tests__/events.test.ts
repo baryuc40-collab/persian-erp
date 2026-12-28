@@ -171,7 +171,8 @@ describe('bpm connection log', () => {
         userId: id,
         correlationId: res.headers['x-correlation-id'],
         status: 'ok',
-        detail: { task: 'approve', fields: ['approved', 'managerNote'] },
+        // With the variable of who did the step (STORY-104), by its name too.
+        detail: { task: 'approve', fields: ['approved', 'managerNote', 'assignee_approve'] },
       }),
     ]);
     expect(JSON.stringify(rows)).not.toContain('محرمانه');
@@ -231,7 +232,8 @@ describe('bpm connection log', () => {
         userId: id,
         correlationId: job.get('result').correlationId,
         status: 'ok',
-        detail: { variables: ['title'], created: true },
+        // With the requester (STORY-104), by its name too.
+        detail: { variables: ['requesterId', 'title'], created: true },
       }),
     ]);
     expect(JSON.stringify(rows)).not.toContain('محرمانه');

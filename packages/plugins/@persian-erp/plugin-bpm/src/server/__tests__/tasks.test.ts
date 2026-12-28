@@ -204,7 +204,7 @@ describe('bpm task inbox', () => {
   });
 
   it('completes the task with the form’s values only, each as its type', async () => {
-    const { agent } = await login(['purchase_manager']);
+    const { agent, id } = await login(['purchase_manager']);
     const missing = await agent.resource('bpmTasks').complete({ filterByTk: 't1', values: { amount: 5 } });
     expect(missing.status).toBe(400);
     expect(errorOf(missing)).toBe('Fill in تأیید');
@@ -219,7 +219,10 @@ describe('bpm task inbox', () => {
       values: { approved: 'true', amount: '1200', priority: 'high', status: 'paid' },
     });
     expect(res.status).toBe(200);
-    expect(completed).toEqual([{ id: 't1', variables: { approved: true, amount: 1200, priority: 'high' } }]);
+    // With who did the step, for a later step given to the same person (STORY-104).
+    expect(completed).toEqual([
+      { id: 't1', variables: { approved: true, amount: 1200, priority: 'high', assignee_approve: id } },
+    ]);
     // Done tasks are gone.
     expect((await agent.resource('bpmTasks').complete({ filterByTk: 't1', values: { approved: true } })).status).toBe(
       404,
@@ -332,7 +335,7 @@ describe('bpm task inbox', () => {
       }),
       task('f2', { formReference: 'nocobase:?fields=' }),
     ];
-    const { agent } = await login(['purchase_manager']);
+    const { agent, id } = await login(['purchase_manager']);
     const res = await agent.resource('bpmTasks').get({ filterByTk: 'f1' });
     expect(res.status).toBe(200);
     expect(res.body.data.formType).toBe('nocobase');
@@ -355,7 +358,8 @@ describe('bpm task inbox', () => {
       values: { approved: true, record: { amount: 1200, note: 'فوری', title: 'دست نزن' } },
     });
     expect(done.status).toBe(200);
-    expect(completed).toEqual([{ id: 'f1', variables: { approved: true } }]);
+    // The decisions, with who did the step (STORY-104); the record's fields stay in NocoBase.
+    expect(completed).toEqual([{ id: 'f1', variables: { approved: true, assignee_approve: id } }]);
     const saved = await app.db.getRepository('purchase_requests').findOne({ filterByTk: 1 });
     expect([saved.get('title'), Number(saved.get('amount')), saved.get('note')]).toEqual(['لپ‌تاپ', 1200, 'فوری']);
 
