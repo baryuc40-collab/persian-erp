@@ -589,5 +589,10 @@
   "The step «{{step}}» has no pair in version {{version}}": "The step «{{step}}» has no pair in version {{version}}",
   "The event «{{step}}» waits for the message {{message}}, which «{{target}}» also waits for": "The event «{{step}}» waits for the message {{message}}, which «{{target}}» also waits for",
   "{{user}} moved it to version {{version}}": "{{user}} moved it to version {{version}}",
-  "{{user}} could not move it to version {{version}}": "{{user}} could not move it to version {{version}}"
+  "{{user}} could not move it to version {{version}}": "{{user}} could not move it to version {{version}}",
+  "Instances of version {{version}} are moving now; wait until that move ends": "Instances of version {{version}} are moving now; wait until that move ends",
+  "The instance is suspended; resume it, then move it": "The instance is suspended; resume it, then move it",
+  "The engine did not say where the instance waits: {{message}}": "The engine did not say where the instance waits: {{message}}",
+  "Only the first {{max}} of {{count}} open instances are checked; move them, then preview the rest": "Only the first {{max}} of {{count}} open instances are checked; move them, then preview the rest",
+  "The instance ended before it moved": "The instance ended before it moved"
 }

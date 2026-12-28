@@ -65,7 +65,7 @@ const preview = {
     },
   ],
   problems: {},
-  notes: ['مسئول فعلی نگه داشته نمی‌شود.'],
+  notes: ['مسئول فعلی نگه داشته نمی‌شود'],
 };
 
 const renderPage = (api: VersionsApi) =>
@@ -154,14 +154,61 @@ describe('Settings > BPMN engine > Versions and migration', () => {
       ),
     );
     expect(await within(dialog).findByText('مرحله‌ی «موجودی» در نسخه‌ی ۲ جفت ندارد')).toBeTruthy();
-    expect(within(dialog).getByText('مسئول فعلی نگه داشته نمی‌شود.')).toBeTruthy();
+    expect(within(dialog).getByText('مسئول فعلی نگه داشته نمی‌شود')).toBeTruthy();
     expect(within(dialog).getByText('Will move')).toBeTruthy();
 
+    // The move takes the instances the preview showed as movable, and no other.
     fireEvent.click(within(dialog).getByRole('button', { name: 'Move' }));
     fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
     await waitFor(() =>
-      expect(api.request).toHaveBeenCalledWith(expect.objectContaining({ url: 'bpm:migrate', method: 'post' })),
+      expect(api.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: 'bpm:migrate',
+          method: 'post',
+          data: expect.objectContaining({ source: 'def-1', target: 'def-2', instanceIds: ['pi-1', 'pi-2', 'pi-3'] }),
+        }),
+      ),
     );
+  });
+
+  it('keeps the plan of the version chosen last, when an earlier answer comes after it', async () => {
+    let answerFirst: (value: unknown) => void = () => undefined;
+    const api = makeApi((config) => {
+      if (config.url === 'bpm:versions') {
+        return {
+          ...versions,
+          versions: [
+            { definitionId: 'def-3', version: 3, name: 'درخواست خرید', latest: true, stopped: false, open: 0 },
+            ...versions.versions.map((v) => ({ ...v, latest: false })),
+          ],
+        };
+      }
+      return undefined;
+    });
+    const request = api.request as any;
+    const plain = request.getMockImplementation();
+    request.mockImplementation(async (config: any) => {
+      // The plan for version 3, asked first, answers last.
+      if (config.url === 'bpm:migrationPlan' && config.data.target === 'def-3') {
+        await new Promise((resolve) => (answerFirst = resolve));
+        return {
+          data: { data: { ...plan, target: { ...plan.target, definitionId: 'def-3', version: 3 }, mappings: [] } },
+        };
+      }
+      return plain(config);
+    });
+    renderPage(api);
+    await screen.findByText('Latest');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Move to another version' })[2]);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.mouseDown(within(dialog).getByRole('combobox', { name: 'Move to version' }));
+    fireEvent.click(await screen.findByTitle('2'));
+    expect(await within(dialog).findByText('بایگانی')).toBeTruthy();
+    await waitFor(() => expect(within(dialog).getAllByText('Paired').length).toBeGreaterThan(0));
+    answerFirst(undefined);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Still the pairs of version 2: the plan for version 3 has none.
+    expect(within(dialog).getAllByText('Paired').length).toBeGreaterThan(0);
   });
 
   it('offers no move for a NocoBase workflow', async () => {

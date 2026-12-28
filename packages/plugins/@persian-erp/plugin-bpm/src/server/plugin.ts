@@ -57,7 +57,7 @@ export const BPM_SNIPPET = 'pm.bpm';
 const NAMESPACE = '@persian-erp/plugin-bpm';
 const SETTINGS_ID = 1;
 // The actions of the resource bpm for administrators; bpm:deploy needs the snippet pm.bpm.deploy (STORY-103) and
-// bpm:metrics a key of its own.
+// bpm:metrics a key of its own. The versions and their migration are STORY-105's.
 const BPM_ACTIONS = [
   'getSettings',
   'saveSettings',
@@ -67,6 +67,11 @@ const BPM_ACTIONS = [
   'failures',
   'retryIncident',
   'connectMenu',
+  'versions',
+  'stopVersion',
+  'migrationPlan',
+  'migrationPreview',
+  'migrate',
 ];
 // The connection log and the outbox can be read, never changed through the API; outbox rows only by «send again» and
 // «put aside».
@@ -282,12 +287,18 @@ export class PluginBpmServer extends Plugin {
       workflow.registerTrigger(SERVICE_TASK_TRIGGER, ServiceTaskTrigger);
       this.registry.listen();
       if (process.env.BPM_WORKER !== 'off') {
-        for (const runner of [this.worker, this.outbox, this.registry, this.versions]) {
+        for (const runner of [this.worker, this.outbox, this.registry]) {
           this.app.on('afterStart', () => runner.start());
           this.app.on('beforeStop', () => runner.stop());
           this.app.on('beforeDestroy', () => runner.stop());
         }
       }
+    }
+    // The migrations of STORY-105 are followed with or without the workflow plugin.
+    if (process.env.BPM_WORKER !== 'off') {
+      this.app.on('afterStart', () => this.versions.start());
+      this.app.on('beforeStop', () => this.versions.stop());
+      this.app.on('beforeDestroy', () => this.versions.stop());
     }
 
     // The rules and the in-app channel of the alerts on every start, then the monitoring round, which needs no workflow.
@@ -829,7 +840,8 @@ export class PluginBpmServer extends Plugin {
       return await traces.run({ correlationId }, run);
     } catch (error) {
       if (error instanceof BpmEngineError) {
-        ctx.throw(error.status === 404 ? 404 : 400, this.tr(ctx, error.message, error.values));
+        // 409: a move of the same version runs now.
+        ctx.throw([404, 409].includes(error.status) ? error.status : 400, this.tr(ctx, error.message, error.values));
       }
       throw error;
     }

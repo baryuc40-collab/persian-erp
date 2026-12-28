@@ -106,12 +106,14 @@ export function parseModel(xml: string, processId?: string | null): ModelElement
   for (const [, closing, tag, rawAttributes, selfClosing] of text.matchAll(
     /<(\/?)(?:[\w-]+:)?([\w-]+)((?:\s+[^>]*?)?)\s*(\/?)>/g,
   )) {
-    if (tag === 'xml' || done) continue;
+    if (tag === 'xml') continue;
     const attrs = closing ? {} : attributesOf(rawAttributes);
+    // The messages are children of the definitions, before or after the process: bpmn-js writes them after it.
     if (!closing && tag === 'message' && !inside && attrs.id) {
       messages.set(attrs.id, attrs.name || attrs.id);
       continue;
     }
+    if (done) continue;
     if (tag === 'process' && !closing) {
       if (!inside && (!processId || attrs.id === processId) && !elements.size) inside = !selfClosing;
       continue;
@@ -259,6 +261,40 @@ export function mappingProblems(
     }
   }
   return problems;
+}
+
+/**
+ * The pairs the engine gets: those without a problem, and whose sub-process, or the step a boundary event is on, is
+ * among them too. A pair left out counts as no pair: an instance waiting at its step cannot move, and Operaton, which
+ * checks the whole plan for each instance, does not refuse the others for it. A multi-instance pair says so, for
+ * Operaton's multi-instance body.
+ */
+export function enginePairs(
+  source: ModelElement[],
+  mappings: MigrationMapping[],
+  problems: Map<string, Problem[]>,
+): MigrationMapping[] {
+  const sources = new Map(source.map((element) => [element.id, element]));
+  const kept = new Map(
+    mappings
+      .filter((pair) => sources.has(pair.source) && !problems.get(pair.source)?.length)
+      .map((pair) => [pair.source, pair]),
+  );
+  // Leaving one pair out can leave out those inside it, and those inside them.
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const id of [...kept.keys()]) {
+      const element = sources.get(id);
+      const needs = [element.parent, element.type === 'boundaryEvent' ? element.attachedTo : null];
+      if (needs.some((other) => other && !kept.has(other))) {
+        kept.delete(id);
+        changed = true;
+      }
+    }
+  }
+  return [...kept.values()].map((pair) =>
+    sources.get(pair.source).multiInstance ? { ...pair, multiInstance: true } : pair,
+  );
 }
 
 /**

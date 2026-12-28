@@ -20,7 +20,7 @@ import {
   Tag,
   Typography,
 } from 'antd';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 // @ts-ignore
 import pkg from '../../package.json';
@@ -140,6 +140,7 @@ export const VersionsPage = ({ api }: { api: VersionsApi }) => {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState<'plan' | 'preview' | 'migrate' | null>(null);
   const [edited, setEdited] = useState(false);
+  const planRequest = useRef(0);
 
   const typeLabel = (type: string) =>
     (({
@@ -250,6 +251,8 @@ export const VersionsPage = ({ api }: { api: VersionsApi }) => {
   };
 
   const loadPlan = async (from: VersionRow, to: string) => {
+    // Only the answer for the versions chosen last fills the window.
+    const asked = ++planRequest.current;
     setBusy('plan');
     setPlan(null);
     setPreview(null);
@@ -259,14 +262,15 @@ export const VersionsPage = ({ api }: { api: VersionsApi }) => {
         method: 'post',
         data: { processId, source: from.definitionId, target: to },
       });
+      if (asked !== planRequest.current) return;
       const next: Plan = data?.data;
       setPlan(next);
       setEdited(false);
       setPairs(Object.fromEntries(next.mappings.map((pair) => [pair.source, pair.target])));
     } catch (error) {
-      message.error(errorMessage(error));
+      if (asked === planRequest.current) message.error(errorMessage(error));
     } finally {
-      setBusy(null);
+      if (asked === planRequest.current) setBusy(null);
     }
   };
 
@@ -283,9 +287,11 @@ export const VersionsPage = ({ api }: { api: VersionsApi }) => {
   };
 
   const closeMove = () => {
+    planRequest.current++;
     setSource(null);
     setPlan(null);
     setPreview(null);
+    setBusy(null);
   };
 
   const mappings = useMemo(
@@ -314,13 +320,20 @@ export const VersionsPage = ({ api }: { api: VersionsApi }) => {
   };
 
   const runMigrate = async () => {
-    if (!source || !targetId) return;
+    if (!source || !targetId || !preview) return;
     setBusy('migrate');
     try {
+      // The instances the preview showed as movable, and no other: the server checks each of them again.
       await api.request({
         url: 'bpm:migrate',
         method: 'post',
-        data: { processId, source: source.definitionId, target: targetId, mappings },
+        data: {
+          processId,
+          source: source.definitionId,
+          target: targetId,
+          mappings,
+          instanceIds: preview.migratable.map((item) => item.instanceId),
+        },
       });
       message.success(t('The move has started'));
       closeMove();

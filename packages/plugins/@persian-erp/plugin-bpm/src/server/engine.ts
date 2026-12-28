@@ -163,6 +163,8 @@ export type InstanceAction = typeof INSTANCE_ACTIONS[number];
 export interface MigrationMapping {
   source: string;
   target: string;
+  /** The two run once for each item of a list; Operaton pairs their multi-instance bodies too. */
+  multiInstance?: boolean;
 }
 
 /** How instances of one version move to another (STORY-105): definition IDs of the engine and the element pairs. */
@@ -172,12 +174,26 @@ export interface MigrationPlan {
   mappings: MigrationMapping[];
 }
 
-/** What became of one instance of a migration; `error` is the engine's own message. */
+/**
+ * What became of one instance of a migration; `error` is the engine's own message. `unsure` when the engine gave no
+ * clear answer, such as a timeout or a 5xx: it may have moved the instance, so the plugin looks at its version later.
+ */
 export interface MigrationResult {
   instanceId: string;
   ok: boolean;
   error: string | null;
+  unsure?: boolean;
 }
+
+/** A running instance of one version (STORY-105); Camunda 8 moves no suspended instance. */
+export interface VersionInstance {
+  instanceId: string;
+  suspended: boolean;
+}
+
+/** A clear no of the engine (4xx), as opposed to no answer, a timeout or a 5xx, after which it may have done it. */
+export const refused = (error: unknown) =>
+  error instanceof BpmEngineError && !!error.status && error.status >= 400 && error.status < 500;
 
 export interface BpmEngine {
   /** The work on instances this engine does; a button for any other is hidden. */
@@ -262,8 +278,8 @@ export interface BpmEngine {
   changedInstances(processKeys: string[], since: Date): Promise<string[]>;
   /** The running instances of these processes, for the nightly check. */
   activeInstances(processKeys: string[]): Promise<string[]>;
-  /** The running instances of one version, by its definition ID (STORY-105). */
-  versionInstances(definitionId: string): Promise<string[]>;
+  /** The running instances of one version, suspended ones included, by its definition ID (STORY-105). */
+  versionInstances(definitionId: string): Promise<VersionInstance[]>;
   /**
    * The elements of the model where a running instance is now, containers such as sub-processes included, since a
    * migration needs a pair for each of them; none when it no longer runs.
@@ -271,14 +287,21 @@ export interface BpmEngine {
   activeElements(instanceId: string): Promise<string[]>;
   /**
    * Moves instances to another version. Camunda 8 moves one at once and several in a batch operation of its own,
-   * whose results come from migrationBatch; an engine without batches answers every instance at once and no batch.
+   * whose results come from migrationBatch; an engine without batches moves them one by one, gives `progress` the
+   * results as they come and answers with every one of them and no batch.
    */
-  migrate(plan: MigrationPlan, instanceIds: string[]): Promise<{ batchId: string | null; results: MigrationResult[] }>;
+  migrate(
+    plan: MigrationPlan,
+    instanceIds: string[],
+    progress?: (results: MigrationResult[]) => Promise<void>,
+  ): Promise<{ batchId: string | null; results: MigrationResult[] }>;
   /**
    * The results so far of a batch of migrate(); `done` once the engine has seen to every instance of it. `error` is
-   * the engine's word for a batch that failed as a whole.
+   * the engine's word for a batch that failed as a whole; `missing` while the engine does not show the batch.
    */
-  migrationBatch(batchId: string): Promise<{ done: boolean; results: MigrationResult[]; error?: string | null }>;
+  migrationBatch(
+    batchId: string,
+  ): Promise<{ done: boolean; results: MigrationResult[]; error?: string | null; missing?: boolean }>;
   /** How many instances of these processes run, and how many of them have an incident; a process with none is left out. */
   processStatistics(processKeys: string[]): Promise<ProcessStatistics[]>;
   /** The open incidents of every process, newest first, up to `max`. */

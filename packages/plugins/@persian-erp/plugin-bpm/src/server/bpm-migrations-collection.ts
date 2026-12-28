@@ -18,7 +18,7 @@ export default defineCollection({
     { type: 'integer', name: 'targetVersion' },
     // The pairs of elements: [{source, target}].
     { type: 'json', name: 'mappings' },
-    // The batch operation of Camunda 8 that moves them; empty when the engine answered at once.
+    // The batch operation of Camunda 8 that moves them; empty when the engine answers for each instance.
     { type: 'string', name: 'batchId' },
     // running, completed (all moved), partial (some failed or were left) or failed (none moved).
     { type: 'string', name: 'status', index: true },
@@ -30,6 +30,8 @@ export default defineCollection({
     // Each instance: [{instanceId, businessKey, status (pending, migrated, failed or skipped), error}].
     { type: 'json', name: 'results' },
     { type: 'text', name: 'error' },
+    // When the plugin last looked at the instances' versions, for a move the engine gave no clear answer on.
+    { type: 'date', name: 'checkedAt' },
     { type: 'date', name: 'finishedAt' },
   ],
 });

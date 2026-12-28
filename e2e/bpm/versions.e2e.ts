@@ -147,9 +147,9 @@ test('stops a version and lets it start again', async ({ page }) => {
   await openAs(page, 'fa-IR', '/admin/settings/bpm/versions');
   await choose(page, 'فرایند', TITLE);
   const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: number(second) }) });
-  await row.getByRole('button', { name: 'متوقف کن' }).click();
+  await row.getByRole('button', { name: 'توقف' }).click();
   await page.locator('.ant-popconfirm:visible .ant-popconfirm-buttons .ant-btn-primary').click();
   await expect(row.getByText('متوقف', { exact: true })).toBeVisible();
-  await row.getByRole('button', { name: 'شروع دوباره را آزاد کن' }).click();
+  await row.getByRole('button', { name: 'اجازه‌ی شروع دوباره' }).click();
   await expect(row.getByText('درخواست تازه می‌گیرد')).toBeVisible();
 });

@@ -1,6 +1,6 @@
 import { createMockServer, MockServer } from '@nocobase/test';
-import { BpmEngine, MigrationPlan, MigrationResult, ProcessDefinition } from '../engine';
-import { autoMapping, instanceProblems, mappingProblems, parseModel } from '../migration';
+import { BpmEngine, BpmEngineError, MigrationPlan, MigrationResult, ProcessDefinition } from '../engine';
+import { autoMapping, enginePairs, instanceProblems, mappingProblems, parseModel } from '../migration';
 import PluginBpmServer from '../plugin';
 
 // The versions of a process and the migration of its instances (STORY-105), with two versions of a model and a
@@ -87,6 +87,51 @@ describe('bpm migration pairs', () => {
       { message: 'The step «{{step}}» has no pair in version {{version}}', values: { step: 'موجودی', version: 2 } },
     ]);
   });
+
+  it('reads the name of a message that comes after the process, as bpmn-js writes it', () => {
+    const after = model(false)
+      .replace('  <bpmn:message id="m1" name="payment-received" />\n', '')
+      .replace('</bpmn:process>', '</bpmn:process>\n  <bpmn:message id="m1" name="payment-received" />');
+    expect(after.indexOf('<bpmn:message ')).toBeGreaterThan(after.indexOf('</bpmn:process>'));
+    expect(parseModel(after, 'purchase_request').find((e) => e.id === 'paid')).toMatchObject({
+      messageName: 'payment-received',
+    });
+  });
+
+  it("gives the engine the pairs without a problem, and with them the ones inside them; Operaton's need it", () => {
+    const pairs = [
+      ...autoMapping(source, target),
+      // A problem: the target runs one after another.
+      { source: 'inventory', target: 'stock' },
+    ];
+    const problems = mappingProblems(source, target, pairs, 2);
+    // The boundary event's step has no pair, so its own pair has a problem; the sub-process is fine.
+    expect(enginePairs(source, pairs, problems).map((pair) => pair.source)).toEqual([
+      'start',
+      'check',
+      'check_start',
+      'paid',
+      'end',
+    ]);
+    // A sub-process left out takes the pairs inside it along.
+    const noCheck = mappingProblems(source, target, pairs, 2);
+    noCheck.set('check', [{ message: 'x', values: {} }]);
+    expect(enginePairs(source, pairs, noCheck).map((pair) => pair.source)).toEqual(['start', 'end']);
+    // A boundary event goes with its step; a multi-instance pair says so.
+    const both = [
+      { source: 'approve', target: 'manager_approval' },
+      { source: 'late', target: 'late' },
+    ];
+    expect(enginePairs(source, both, mappingProblems(source, target, both, 2))).toEqual(both);
+    const list = [
+      { source: 'check', target: 'check' },
+      { source: 'inventory', target: 'inventory' },
+    ];
+    expect(enginePairs(source, list, new Map())).toEqual([
+      { source: 'check', target: 'check' },
+      { source: 'inventory', target: 'inventory', multiInstance: true },
+    ]);
+  });
 });
 
 describe('bpm versions and migration', () => {
@@ -97,6 +142,15 @@ describe('bpm versions and migration', () => {
   let batchDone: boolean;
   let starts: string[];
   let active: Map<string, string[]>;
+  // Instances the engine shows on version 2, suspended ones and one it does not answer for.
+  let onTarget: string[];
+  let suspended: Set<string>;
+  let unanswered: string | null;
+  let migrateWith: (
+    plan: MigrationPlan,
+    ids: string[],
+    progress?: (results: MigrationResult[]) => Promise<void>,
+  ) => Promise<{ batchId: string | null; results: MigrationResult[] }>;
 
   const definitions: ProcessDefinition[] = [
     { id: 'def-2', key: 'purchase_request', name: 'درخواست خرید', version: 2, deploymentId: '' },
@@ -130,6 +184,10 @@ describe('bpm versions and migration', () => {
     migrated = [];
     batchDone = false;
     starts = [];
+    onTarget = [];
+    suspended = new Set();
+    unanswered = null;
+    migrateWith = async () => ({ batchId: 'batch-1', results: [] });
     // Four open instances of version 1: three wait at the manager's approval, one inside the check.
     active = new Map([
       ['pi-1', ['purchase_request', 'approve']],
@@ -140,11 +198,19 @@ describe('bpm versions and migration', () => {
     const engine: Partial<BpmEngine> = {
       listVersions: async () => definitions,
       getModel: async (id) => model(id === 'def-2'),
-      versionInstances: async (id) => (id === 'def-1' ? [...active.keys()] : []),
-      activeElements: async (id) => active.get(id) ?? [],
-      migrate: async (plan, ids) => {
+      versionInstances: async (id) =>
+        (id === 'def-1' ? [...active.keys()].filter((key) => !onTarget.includes(key)) : onTarget).map((instanceId) => ({
+          instanceId,
+          suspended: suspended.has(instanceId),
+        })),
+      activeElements: async (id) => {
+        if (id === unanswered)
+          throw new BpmEngineError('The BPMN engine cannot be reached: {{reason}}', { reason: 'timeout' });
+        return active.get(id) ?? [];
+      },
+      migrate: async (plan, ids, progress) => {
         migrated.push({ plan, ids });
-        return { batchId: 'batch-1', results: [] };
+        return migrateWith(plan, ids, progress);
       },
       // The engine moves all but pi-3, whose task has an incident.
       migrationBatch: async () => ({
@@ -193,8 +259,21 @@ describe('bpm versions and migration', () => {
 
   afterEach(async () => {
     delete process.env.BPM_WORKER;
+    await bpm.versions.idle();
     await app.destroy();
   });
+
+  const migration = async (id: number) =>
+    (await app.db.getRepository('bpmMigrations').findOne({ filterByTk: id })).toJSON();
+  const pairsOf = (planned) => [...planned.body.data.mappings, { source: 'approve', target: 'manager_approval' }];
+  const move = async (agent, values: Record<string, unknown> = {}) => {
+    const planned = await agent
+      .resource('bpm')
+      .migrationPlan({ values: { processId, source: 'def-1', target: 'def-2' } });
+    return agent
+      .resource('bpm')
+      .migrate({ values: { processId, source: 'def-1', target: 'def-2', mappings: pairsOf(planned), ...values } });
+  };
 
   it('lists the versions with their open instances', async () => {
     const agent = await root();
@@ -240,11 +319,20 @@ describe('bpm versions and migration', () => {
       .resource('bpm')
       .migrate({ values: { processId, source: 'def-1', target: 'def-2', mappings } });
     expect(run.status).toBe(200);
-    expect(run.body.data).toMatchObject({ status: 'running', batchId: 'batch-1', total: 4, skipped: 1 });
+    // The answer comes first; the engine's part goes on after it.
+    expect(run.body.data).toMatchObject({ status: 'running', total: 4, skipped: 1 });
+    await bpm.versions.idle();
     expect(migrated).toHaveLength(1);
     expect(migrated[0].ids).toEqual(['pi-1', 'pi-2', 'pi-3']);
     expect(migrated[0].plan).toMatchObject({ sourceDefinitionId: 'def-1', targetDefinitionId: 'def-2' });
     expect(migrated[0].plan.mappings).toContainEqual({ source: 'approve', target: 'manager_approval' });
+    expect((await migration(run.body.data.id)).batchId).toBe('batch-1');
+    // A second move of the same version waits for this one.
+    const again = await agent
+      .resource('bpm')
+      .migrate({ values: { processId, source: 'def-1', target: 'def-2', mappings } });
+    expect(again.status).toBe(409);
+    expect(errorOf(again)).toBe('Instances of version 1 are moving now; wait until that move ends');
 
     // The batch runs: the first result comes, then the rest.
     await bpm.versions.poll();
@@ -274,6 +362,16 @@ describe('bpm versions and migration', () => {
       detail: { from: 1, to: 2, batchId: 'batch-1' },
     });
     expect(await events('migration.finish')).toHaveLength(1);
+
+    // The history of each instance says who moved it, or why it stayed.
+    const history = await app.db.getRepository('bpmHistory').find({ filter: { kind: 'migrate' }, sort: ['id'] });
+    expect(history.map((entry) => [entry.get('instanceId'), entry.get('detail').ok])).toEqual([
+      ['pi-1', true],
+      ['pi-2', true],
+      ['pi-3', false],
+    ]);
+    expect(history[0].get('userId')).toBeTruthy();
+    expect(history[2].get('reason')).toBe('Expected to migrate process instance but it has an incident');
 
     // The failure shows on the monitoring page.
     const failures = await agent.resource('bpm').failures();
@@ -350,6 +448,192 @@ describe('bpm versions and migration', () => {
     expect(starts).toEqual(['purchase_requests:8']);
     const unknown = await agent.resource('bpm').stopVersion({ values: { processId, version: 9, stopped: true } });
     expect(unknown.status).toBe(404);
+
+    // Two at once: neither is lost.
+    await Promise.all([
+      agent.resource('bpm').stopVersion({ values: { processId, version: 2, stopped: true } }),
+      agent.resource('bpm').stopVersion({ values: { processId, version: 1, stopped: false } }),
+    ]);
+    const after = await app.db.getRepository('bpmProcesses').findOne({ filterByTk: processId });
+    expect(after.get('stoppedVersions')).toEqual([2]);
+  });
+
+  it('lets a role with the BPM snippet see the versions, stop one and move instances', async () => {
+    await app.db.getRepository('roles').create({ values: { name: 'process_admin', snippets: ['pm.bpm'] } });
+    const user = await app.db.getRepository('users').create({ values: { nickname: 'pm', roles: ['process_admin'] } });
+    const pm = await app.agent().login(user, 'process_admin');
+    expect((await pm.resource('bpm').versions({ values: { processId } })).status).toBe(200);
+    const planned = await pm.resource('bpm').migrationPlan({ values: { processId, source: 'def-1', target: 'def-2' } });
+    expect(planned.status).toBe(200);
+    const values = { processId, source: 'def-1', target: 'def-2', mappings: pairsOf(planned) };
+    expect((await pm.resource('bpm').migrationPreview({ values })).status).toBe(200);
+    expect((await pm.resource('bpm').migrate({ values })).status).toBe(200);
+    expect((await pm.resource('bpm').stopVersion({ values: { processId, version: 1, stopped: true } })).status).toBe(
+      200,
+    );
+    expect((await pm.resource('bpmMigrations').list()).status).toBe(200);
+    // A member without it sees none of it.
+    const member = await app
+      .agent()
+      .login(await app.db.getRepository('users').create({ values: { nickname: 'm' } }), 'member');
+    expect((await member.resource('bpm').versions({ values: { processId } })).status).toBe(403);
+  });
+
+  it('moves the instances one by one on Operaton, after the answer, leaving out the pairs with a problem', async () => {
+    await app.db.getRepository('bpmSettings').update({ filterByTk: 1, values: { engine: 'operaton' } });
+    let halfway = null;
+    migrateWith = async (plan, ids, progress) => {
+      await progress([{ instanceId: 'pi-1', ok: true, error: null }]);
+      halfway = await migration(1);
+      return {
+        batchId: null,
+        results: [
+          { instanceId: 'pi-1', ok: true, error: null },
+          { instanceId: 'pi-2', ok: true, error: null },
+          { instanceId: 'pi-3', ok: false, error: 'ENGINE-23001 the plan is not valid' },
+        ],
+      };
+    };
+    const agent = await root();
+    // «inventory» runs for a list another way in version 2: its pair has a problem.
+    const planned = await agent
+      .resource('bpm')
+      .migrationPlan({ values: { processId, source: 'def-1', target: 'def-2' } });
+    const mappings = [...pairsOf(planned), { source: 'inventory', target: 'stock' }];
+    const run = await agent
+      .resource('bpm')
+      .migrate({ values: { processId, source: 'def-1', target: 'def-2', mappings } });
+    expect(run.body.data).toMatchObject({ id: 1, status: 'running', batchId: null });
+    await bpm.versions.idle();
+    expect(halfway).toMatchObject({ status: 'running', migrated: 1 });
+    expect(migrated[0].plan.mappings.map((pair) => pair.source)).not.toContain('inventory');
+    expect(migrated[0].plan.mappings.map((pair) => pair.source)).toContain('check_start');
+    expect(await migration(1)).toMatchObject({ status: 'partial', migrated: 2, failed: 1, skipped: 1 });
+    const left = (await migration(1)).results.find((item) => item.instanceId === 'pi-4');
+    expect(left.error).toMatch(/parallel or one after another/);
+    expect((await events('instance.migrate')).map((e) => e.instanceId)).toEqual(['pi-1', 'pi-2', 'pi-3']);
+  });
+
+  it('looks at the versions of the instances after an unclear answer of Camunda 8', async () => {
+    migrateWith = async () => {
+      throw new BpmEngineError('The BPMN engine cannot be reached: {{reason}}', { reason: 'timeout' });
+    };
+    const agent = await root();
+    const run = await move(agent);
+    await bpm.versions.idle();
+    // The engine may be moving them: none failed yet.
+    let row = await migration(run.body.data.id);
+    expect(row).toMatchObject({
+      status: 'running',
+      migrated: 0,
+      failed: 0,
+      error: 'The BPMN engine cannot be reached: timeout',
+    });
+    expect(row.results.filter((item) => item.status === 'pending')).toHaveLength(3);
+
+    bpm.versions.options.staleMs = 0;
+    onTarget = ['pi-1', 'pi-2'];
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await bpm.versions.poll();
+    row = await migration(run.body.data.id);
+    expect(row).toMatchObject({ status: 'running', migrated: 2, failed: 0 });
+    expect(row.checkedAt).toBeTruthy();
+
+    // After the deadline the one still on version 1 did not move.
+    bpm.versions.options.deadlineMs = 0;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await bpm.versions.poll();
+    row = await migration(run.body.data.id);
+    expect(row).toMatchObject({ status: 'partial', migrated: 2, failed: 1 });
+    expect(row.results.find((item) => item.instanceId === 'pi-3')).toMatchObject({
+      status: 'failed',
+      error: 'The BPMN engine cannot be reached: timeout',
+    });
+    expect((await events('instance.migrate')).map((e) => [e.instanceId, e.status])).toEqual([
+      ['pi-1', 'ok'],
+      ['pi-2', 'ok'],
+      ['pi-3', 'error'],
+    ]);
+  });
+
+  it('ends a move on Operaton that the app stopped in, by the versions of its instances', async () => {
+    await app.db.getRepository('bpmSettings').update({ filterByTk: 1, values: { engine: 'operaton' } });
+    migrateWith = async (plan, ids, progress) => {
+      await progress([{ instanceId: 'pi-1', ok: true, error: null }]);
+      throw new Error('the app stopped');
+    };
+    const agent = await root();
+    const run = await move(agent);
+    await bpm.versions.idle();
+    expect(await migration(run.body.data.id)).toMatchObject({ status: 'running', migrated: 1 });
+    // Nothing writes to it any more; Operaton is not eventual, so what its versions say now is final.
+    bpm.versions.options.staleMs = 0;
+    onTarget = ['pi-1', 'pi-2'];
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await bpm.versions.poll();
+    const row = await migration(run.body.data.id);
+    expect(row).toMatchObject({ status: 'partial', migrated: 2, failed: 1 });
+    expect(row.results.find((item) => item.instanceId === 'pi-3').error).toBe('the app stopped');
+  });
+
+  it('leaves the migrations to the app instance that holds their lease, and writes each result once', async () => {
+    const agent = await root();
+    const run = await move(agent);
+    await bpm.versions.idle();
+    await bpm.versions.poll();
+    await app.db
+      .getModel('bpmLeases')
+      .update(
+        { holder: 'another-app-instance', expiresAt: new Date(Date.now() + 60000) },
+        { where: { name: 'bpm-migrations' } },
+      );
+    batchDone = true;
+    await bpm.versions.poll();
+    expect(await migration(run.body.data.id)).toMatchObject({ status: 'running' });
+
+    // Two writers at once: each instance is written once.
+    const row = await app.db.getRepository('bpmMigrations').findOne({ filterByTk: run.body.data.id });
+    const results = ['pi-1', 'pi-2'].map((instanceId) => ({ instanceId, ok: true, error: null }));
+    const versions = bpm.versions as any;
+    await Promise.all([versions.note(row, results), versions.note(row, results)]);
+    expect((await events('instance.migrate')).map((e) => e.instanceId)).toEqual(['pi-1', 'pi-2']);
+
+    await app.db.getModel('bpmLeases').update({ expiresAt: new Date(0) }, { where: { name: 'bpm-migrations' } });
+    await bpm.versions.poll();
+    expect(await migration(run.body.data.id)).toMatchObject({ status: 'partial', migrated: 2, failed: 1 });
+    expect(await events('migration.finish')).toHaveLength(1);
+  });
+
+  it('tells why a suspended instance or one the engine does not answer for stays, and checks the first of many', async () => {
+    suspended = new Set(['pi-2']);
+    unanswered = 'pi-3';
+    bpm.versions.options.maxInstances = 3;
+    const agent = await root();
+    const planned = await agent
+      .resource('bpm')
+      .migrationPlan({ values: { processId, source: 'def-1', target: 'def-2' } });
+    const values = { processId, source: 'def-1', target: 'def-2', mappings: pairsOf(planned) };
+    const preview = (await agent.resource('bpm').migrationPreview({ values })).body.data;
+    expect(preview.total).toBe(3);
+    expect(preview.notes[0]).toBe('Only the first 3 of 4 open instances are checked; move them, then preview the rest');
+    expect(preview.migratable.map((item) => item.instanceId)).toEqual(['pi-1']);
+    expect(preview.blocked).toEqual([
+      expect.objectContaining({ instanceId: 'pi-2', reasons: ['The instance is suspended; resume it, then move it'] }),
+      expect.objectContaining({
+        instanceId: 'pi-3',
+        reasons: ['The engine did not say where the instance waits: The BPMN engine cannot be reached: timeout'],
+      }),
+    ]);
+    // The move takes the instances the page chose, and no more than the limit.
+    const many = await agent
+      .resource('bpm')
+      .migrate({ values: { ...values, instanceIds: ['pi-1', 'pi-2', 'pi-3', 'pi-4'] } });
+    expect(many.status).toBe(400);
+    expect(errorOf(many)).toBe('At most 3 instances move at once; choose fewer');
+    const run = await agent.resource('bpm').migrate({ values: { ...values, instanceIds: ['pi-1'] } });
+    expect(run.body.data).toMatchObject({ total: 1, skipped: 0 });
+    await bpm.versions.idle();
+    expect(migrated.map((call) => call.ids)).toEqual([['pi-1']]);
   });
 
   it('offers no move for a workflow of NocoBase: its runs end on their own version', async () => {
