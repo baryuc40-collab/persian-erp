@@ -19,6 +19,8 @@ describe('bpm settings', () => {
   let engine: Partial<BpmEngine>;
 
   beforeEach(async () => {
+    // The timed work stays off: a monitoring round builds an engine of its own, which these tests would count.
+    process.env.BPM_WORKER = 'off';
     app = await createMockServer({
       plugins: [
         'error-handler',
@@ -50,6 +52,7 @@ describe('bpm settings', () => {
   });
 
   afterEach(async () => {
+    delete process.env.BPM_WORKER;
     delete process.env.BPM_ENGINE;
     delete process.env.BPM_ENGINE_URL;
     delete process.env.BPM_ENGINE_USERNAME;

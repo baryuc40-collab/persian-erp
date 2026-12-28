@@ -208,6 +208,38 @@ describe('bpm process registry', () => {
     });
   });
 
+  it('reads no execution of a workflow that is no process, on any of its events', async () => {
+    const workflow = await manualWorkflow();
+    const other = await manualWorkflow('یادداشت');
+    await mark('nocobase', workflow.get('key'));
+    // The registry's reads of executions, and the executions it read again.
+    const repository = app.db.getRepository('executions');
+    const findOne = repository.findOne.bind(repository);
+    const reads: unknown[] = [];
+    repository.findOne = ((options) => {
+      if (new Error().stack.includes('BpmRegistry')) reads.push(options?.filterByTk);
+      return findOne(options);
+    }) as typeof repository.findOne;
+    const refreshed: string[] = [];
+    const refresh = bpm.registry.refreshExecution.bind(bpm.registry);
+    bpm.registry.refreshExecution = (id: string) => {
+      refreshed.push(id);
+      return refresh(id);
+    };
+    await request('لپ‌تاپ');
+    // The other workflow's manual task is done, a few more events of it.
+    const otherExecution = await app.db.getRepository('executions').findOne({ filter: { workflowId: other.get('id') } });
+    const [task] = await app.db.getRepository('workflowManualTasks').find({
+      filter: { executionId: otherExecution.get('id') },
+    });
+    await task.update({ status: JOB_RESOLVED });
+    await settle();
+    const mine = await app.db.getRepository('executions').findOne({ filter: { workflowId: workflow.get('id') } });
+    expect([...new Set(refreshed)]).toEqual([String(mine.get('id'))]);
+    expect(reads.filter((id) => String(id) === String(otherExecution.get('id')))).toEqual([]);
+    expect(await instances()).toHaveLength(1);
+  });
+
   it('follows the end of an execution that is canceled', async () => {
     const workflow = await manualWorkflow();
     await mark('nocobase', workflow.get('key'));
@@ -353,6 +385,8 @@ describe('bpm process registry', () => {
 
   it('shows a user without permission only the instances they started', async () => {
     await mark('camunda', 'purchase_request');
+    // A new process reads its running instances; done before these start, it does not make their rows first.
+    await settle();
     states.set('pi-1', engineState('pi-1'));
     states.set('pi-2', engineState('pi-2', { businessKey: 'purchase_requests:2' }));
     await bpm.registry.noteStarted({

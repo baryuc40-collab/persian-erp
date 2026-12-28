@@ -1,11 +1,20 @@
 import {
+  averageDurations,
   BpmEngine,
   BpmEngineError,
+  DURATION_ROWS,
+  ElementCount,
+  ElementLate,
+  ElementRun,
   EngineIncident,
+  INSTANCE_ACTIONS,
+  InstancePath,
   FormField,
   InstanceState,
   ProcessDefinition,
+  ProcessStatistics,
   ServiceTask,
+  tally,
   UserTask,
   Variables,
 } from './engine';
@@ -29,6 +38,13 @@ const COMPLETED_HIDE_MS = 60 * 1000;
 const SEARCH_LIMIT = 1000;
 // Where an instance waits is a task or event inside it, not the process or a container around them.
 const CONTAINERS = ['PROCESS', 'SUB_PROCESS', 'EVENT_SUB_PROCESS', 'AD_HOC_SUB_PROCESS', 'MULTI_INSTANCE_BODY'];
+// A running instance: SUSPENDED came with 8.10, where an instance can be paused (STORY-098).
+const RUNNING_STATES = ['ACTIVE', 'SUSPENDED'];
+const ELEMENT_STATES: Record<string, ElementRun['state']> = {
+  ACTIVE: 'active',
+  COMPLETED: 'completed',
+  TERMINATED: 'terminated',
+};
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -106,19 +122,22 @@ const processNames = (files: { name: string; content: string }[]) => {
  * tasks (zeebe:userTask) with a linked Camunda form; service tasks are jobs, whose type is the topic.
  */
 export class Camunda8Engine implements BpmEngine {
+  readonly instanceActions = INSTANCE_ACTIONS;
   private base: string;
   // Process definitions never change once deployed, so their names are kept by key.
   private definitions = new Map<string, Promise<Row | null>>();
   // The names of the elements of a process definition, by element ID; a name never changes within a definition.
   private elementNames = new Map<string, Promise<string | null>>();
+  // The BPMN XML of each process definition read so far, by its key (STORY-097).
+  private models = new Map<string, Promise<string>>();
   private completed = new Map<string, number>();
 
   constructor(private settings: Camunda8Settings) {
     this.base = `${settings.url.replace(/\/+$/, '')}/v2`;
   }
 
-  private call<T = any>(method: string, path: string, body?: unknown, form?: FormData): Promise<T> {
-    return engineRequest<T>(this.settings, `${this.base}${path}`, { method, body, form });
+  private call<T = any>(method: string, path: string, body?: unknown, form?: FormData, text?: boolean): Promise<T> {
+    return engineRequest<T>(this.settings, `${this.base}${path}`, { method, body, form, text });
   }
 
   private async search(path: string, body: Row): Promise<Row[]> {
@@ -184,9 +203,77 @@ export class Camunda8Engine implements BpmEngine {
     );
   }
 
+  async listVersions(processKey: string) {
+    const rows = await this.searchAll('/process-definitions/search', {
+      filter: { processDefinitionId: processKey },
+      sort: [{ field: 'version', order: 'desc' }],
+    });
+    return rows.map(
+      (row): ProcessDefinition => ({
+        id: String(row.processDefinitionKey),
+        key: row.processDefinitionId,
+        name: row.name ?? null,
+        version: row.version,
+        deploymentId: '',
+      }),
+    );
+  }
+
+  // A deployed definition never changes, so its model is read once.
+  getModel(definitionId: string) {
+    if (!this.models.has(definitionId)) {
+      const path = `/process-definitions/${encodeURIComponent(definitionId)}/xml`;
+      const xml = this.call<string>('GET', path, undefined, undefined, true);
+      xml.catch(() => this.models.delete(definitionId));
+      this.models.set(definitionId, xml);
+    }
+    return this.models.get(definitionId);
+  }
+
+  // The numbers of Operate's diagram: running instances only. Tested on 8.10.7.
+  async elementCounts(definitionId: string): Promise<ElementCount[]> {
+    const result = await this.call<Row>(
+      'POST',
+      `/process-definitions/${encodeURIComponent(definitionId)}/statistics/element-instances`,
+      {},
+    );
+    return (result?.items || [])
+      .map((row: Row) => ({ elementId: row.elementId, active: row.active || 0, incidents: row.incidents || 0 }))
+      .filter((row: ElementCount) => row.active || row.incidents);
+  }
+
+  // The newest first, so DURATION_ROWS keeps the latest. Tested on 8.10.7.
+  async elementDurations(definitionId: string, since: Date) {
+    const rows = await this.searchAll(
+      '/element-instances/search',
+      {
+        filter: { processDefinitionKey: definitionId, state: 'COMPLETED', startDate: { $gt: since.toISOString() } },
+        sort: [{ field: 'startDate', order: 'desc' }],
+      },
+      DURATION_ROWS,
+    );
+    return averageDurations(
+      rows
+        .filter((row) => !CONTAINERS.includes(row.type) && row.startDate && row.endDate)
+        .map((row) => ({ elementId: row.elementId, startedAt: row.startDate, endedAt: row.endDate })),
+    );
+  }
+
+  // Tested on 8.10.7: the search takes an advanced date filter on dueDate.
+  async lateTasks(definitionId: string, now: Date): Promise<ElementLate[]> {
+    const rows = await this.searchAll('/user-tasks/search', {
+      filter: {
+        processDefinitionKey: definitionId,
+        state: { $in: OPEN_TASK_STATES },
+        dueDate: { $lt: now.toISOString() },
+      },
+    });
+    return tally(rows.filter((row) => !this.hidden(String(row.userTaskKey))).map((row) => row.elementId));
+  }
+
   private async runningInstance(processKey: string, businessKey: string) {
     const [row] = await this.search('/process-instances/search', {
-      filter: { processDefinitionId: processKey, businessId: businessKey, state: 'ACTIVE' },
+      filter: { processDefinitionId: processKey, businessId: businessKey, state: { $in: RUNNING_STATES } },
       page: { limit: 1 },
     });
     return row ? String(row.processInstanceKey) : null;
@@ -373,7 +460,7 @@ export class Camunda8Engine implements BpmEngine {
       if (error instanceof BpmEngineError && error.status === 404) return null;
       throw error;
     }
-    const running = row.state === 'ACTIVE';
+    const running = RUNNING_STATES.includes(row.state);
     const [elements, tasks] = running
       ? await Promise.all([
           this.searchAll('/element-instances/search', { filter: { processInstanceKey: instanceId, state: 'ACTIVE' } }),
@@ -384,7 +471,7 @@ export class Camunda8Engine implements BpmEngine {
       : [[], []];
     let status: InstanceState['status'] = 'completed';
     if (row.state === 'TERMINATED') status = 'canceled';
-    else if (running) status = row.hasIncident ? 'incident' : row.suspendedDate ? 'suspended' : 'active';
+    else if (running) status = row.hasIncident ? 'incident' : row.state === 'SUSPENDED' ? 'suspended' : 'active';
     return {
       instanceId: String(row.processInstanceKey),
       processKey: row.processDefinitionId,
@@ -395,7 +482,11 @@ export class Camunda8Engine implements BpmEngine {
       endedAt: row.endDate ?? null,
       steps: elements
         .filter((element) => !CONTAINERS.includes(element.type))
-        .map((element) => ({ id: element.elementId, name: element.elementName ?? null })),
+        .map((element) => ({
+          id: element.elementId,
+          name: element.elementName ?? null,
+          startedAt: element.startDate ?? null,
+        })),
       tasks: tasks
         .filter((task) => !this.hidden(String(task.userTaskKey)))
         .map((task) => ({
@@ -427,9 +518,39 @@ export class Camunda8Engine implements BpmEngine {
   async activeInstances(processKeys: string[]) {
     if (!processKeys.length) return [];
     const rows = await this.searchAll('/process-instances/search', {
-      filter: { processDefinitionId: { $in: processKeys }, state: 'ACTIVE' },
+      filter: { processDefinitionId: { $in: processKeys }, state: { $in: RUNNING_STATES } },
     });
     return rows.map((row) => String(row.processInstanceKey));
+  }
+
+  /**
+   * The counts of Operate's process list, from /v2/process-definitions/statistics/process-instances: one row for each
+   * process and tenant, with every version together. The endpoint pages by offset and takes no filter.
+   */
+  async processStatistics(processKeys: string[]) {
+    if (!processKeys.length) return [];
+    const wanted = new Set(processKeys);
+    const counts = new Map<string, ProcessStatistics>();
+    for (let from = 0; from < 100 * SEARCH_LIMIT; from += SEARCH_LIMIT) {
+      const result = await this.call<Row>('POST', '/process-definitions/statistics/process-instances', {
+        page: { from, limit: SEARCH_LIMIT },
+      });
+      const items: Row[] = result?.items || [];
+      for (const item of items) {
+        if (!wanted.has(item.processDefinitionId)) continue;
+        const count = counts.get(item.processDefinitionId) || {
+          processKey: item.processDefinitionId,
+          running: 0,
+          incidents: 0,
+        };
+        const incidents = Number(item.activeInstancesWithIncidentCount) || 0;
+        count.running += (Number(item.activeInstancesWithoutIncidentCount) || 0) + incidents;
+        count.incidents += incidents;
+        counts.set(count.processKey, count);
+      }
+      if (items.length < SEARCH_LIMIT) break;
+    }
+    return [...counts.values()];
   }
 
   /** The name of an element; the incident does not carry it, its element instance does. */
@@ -483,6 +604,18 @@ export class Camunda8Engine implements BpmEngine {
   }
 
   // Tested on 8.10.7: the job gets its retries first, else the resolved incident comes straight back.
+  async cancelInstance(instanceId: string, reason: string) {
+    try {
+      // Camunda 8 keeps no reason for a cancellation; the caller logs it.
+      await this.call('POST', `/process-instances/${encodeURIComponent(instanceId)}/cancellation`, {});
+      return { canceled: true };
+    } catch (error) {
+      // Gone, or ended meanwhile: nothing is left to cancel.
+      if (error instanceof BpmEngineError && (error.status === 404 || error.status === 409)) return { canceled: false };
+      throw error;
+    }
+  }
+
   async retryIncident(incident: EngineIncident, retries: number) {
     if (incident.jobId) {
       await this.call('PATCH', `/jobs/${encodeURIComponent(incident.jobId)}`, { changeset: { retries } });
@@ -516,6 +649,78 @@ export class Camunda8Engine implements BpmEngine {
       }
       return null;
     }
+  }
+
+  /** The instance, or a 404 the plugin translates: the work below needs one the engine knows. */
+  private async instanceRow(instanceId: string): Promise<Row | null> {
+    try {
+      return await this.call<Row>('GET', `/process-instances/${encodeURIComponent(instanceId)}`);
+    } catch (error) {
+      if (error instanceof BpmEngineError && (error.status === 404 || error.status === 400)) return null;
+      throw error;
+    }
+  }
+
+  async getInstanceModel(instanceId: string) {
+    const row = await this.instanceRow(instanceId);
+    if (!row) return null;
+    return this.getModel(String(row.processDefinitionKey));
+  }
+
+  async getInstancePath(instanceId: string): Promise<InstancePath> {
+    const [elements, flows] = await Promise.all([
+      this.searchAll('/element-instances/search', {
+        filter: { processInstanceKey: instanceId },
+        sort: [{ field: 'startDate', order: 'asc' }],
+      }),
+      this.call<Row>('GET', `/process-instances/${encodeURIComponent(instanceId)}/sequence-flows`).catch((error) => {
+        if (error instanceof BpmEngineError && error.status === 404) return { items: [] };
+        throw error;
+      }),
+    ]);
+    return {
+      elements: elements
+        .filter((element) => !CONTAINERS.includes(element.type))
+        .map(
+          (element): ElementRun => ({
+            id: String(element.elementInstanceKey),
+            elementId: element.elementId,
+            name: element.elementName ?? null,
+            type: element.type ?? null,
+            state: ELEMENT_STATES[element.state] ?? 'completed',
+            startedAt: element.startDate ?? null,
+            endedAt: element.endDate ?? null,
+          }),
+        ),
+      flows: [...new Set<string>((flows?.items || []).map((flow: Row) => flow.elementId).filter(Boolean))],
+    };
+  }
+
+  async assignUserTask(taskId: string, assignee: string) {
+    await this.call('POST', `/user-tasks/${encodeURIComponent(taskId)}/assignment`, { assignee, allowOverride: true });
+  }
+
+  async suspendInstance(instanceId: string) {
+    await this.call('POST', `/process-instances/${encodeURIComponent(instanceId)}/suspension`, {});
+  }
+
+  async resumeInstance(instanceId: string) {
+    await this.call('POST', `/process-instances/${encodeURIComponent(instanceId)}/resumption`, {});
+  }
+
+  // The element runs to leave go by their keys, which every 8.x takes; terminating by element ID came with 8.9.
+  async moveInstance(instanceId: string, move: { from: string[]; to: string }) {
+    let from = move.from;
+    if (!from.length) {
+      const active = await this.searchAll('/element-instances/search', {
+        filter: { processInstanceKey: instanceId, state: 'ACTIVE' },
+      });
+      from = active.filter((element) => !CONTAINERS.includes(element.type)).map((e) => String(e.elementInstanceKey));
+    }
+    await this.call('POST', `/process-instances/${encodeURIComponent(instanceId)}/modification`, {
+      activateInstructions: [{ elementId: move.to }],
+      terminateInstructions: from.map((elementInstanceKey) => ({ elementInstanceKey })),
+    });
   }
 
   // The new timeout of a job counts from now (PATCH /v2/jobs/{jobKey}).

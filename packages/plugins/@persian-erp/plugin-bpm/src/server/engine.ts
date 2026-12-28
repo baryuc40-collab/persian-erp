@@ -66,8 +66,11 @@ export interface InstanceState {
   /** ISO dates in UTC. */
   startedAt: string | null;
   endedAt: string | null;
-  /** Where it waits now, such as a user task, a service task or a message event. */
-  steps: { id: string; name: string | null }[];
+  /**
+   * Where it waits now, such as a user task, a service task or a message event, and since when (an ISO date in UTC)
+   * where the engine says: Camunda 8 does, Operaton's activity instance tree does not.
+   */
+  steps: { id: string; name: string | null; startedAt?: string | null }[];
   /** Its open user tasks: `taskKey` is the ID of the task in the model, `created` and `dueAt` ISO dates in UTC. */
   tasks: {
     id: string;
@@ -97,7 +100,68 @@ export interface EngineIncident {
   createdAt: string | null;
 }
 
+/** The running instances of a process, all its versions together, as the engine counts them (STORY-096). */
+export interface ProcessStatistics {
+  processKey: string;
+  /** Running instances, with an incident or not. */
+  running: number;
+  /** Running instances with at least one open incident. */
+  incidents: number;
+}
+
+/** What runs at one element of a process version now (STORY-097): instances waiting there, and open incidents. */
+export interface ElementCount {
+  elementId: string;
+  active: number;
+  incidents: number;
+}
+
+/** How many open user tasks at one element of a process version are past their due date (STORY-097). */
+export interface ElementLate {
+  elementId: string;
+  count: number;
+}
+
+/** How long one element of a process version took, over the element instances that ended since a time (STORY-097). */
+export interface ElementDuration {
+  elementId: string;
+  /** The finished element instances it counts. */
+  count: number;
+  averageMs: number;
+}
+
+/** One run of an element of the model in an instance, for the path on the instance page (STORY-098). */
+export interface ElementRun {
+  /** The element instance of the engine. */
+  id: string;
+  /** The ID of the element in the model, like `approve`. */
+  elementId: string;
+  name: string | null;
+  /** The engine's own kind, such as USER_TASK of Camunda 8 or userTask of Operaton. */
+  type: string | null;
+  state: 'active' | 'completed' | 'terminated';
+  /** ISO dates in UTC. */
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+/** Where an instance has been: its element runs, oldest first, and the sequence flows it took. */
+export interface InstancePath {
+  elements: ElementRun[];
+  /**
+   * The IDs of the sequence flows taken; null when the engine does not keep them (Operaton), and the page infers them
+   * from the elements on both ends.
+   */
+  flows: string[] | null;
+}
+
+/** The work of a process manager on an instance (STORY-098); each adapter lists the ones its engine does. */
+export const INSTANCE_ACTIONS = ['assign', 'suspend', 'resume', 'cancel', 'move'] as const;
+export type InstanceAction = typeof INSTANCE_ACTIONS[number];
+
 export interface BpmEngine {
+  /** The work on instances this engine does; a button for any other is hidden. */
+  readonly instanceActions: readonly InstanceAction[];
   version(): Promise<string>;
   deploy(
     name: string,
@@ -105,6 +169,19 @@ export interface BpmEngine {
   ): Promise<{ id: string; processes: ProcessDefinition[] }>;
   /** The latest version of each process. */
   listProcesses(): Promise<ProcessDefinition[]>;
+  /** Every deployed version of a process, by its ID in the model, newest first (STORY-097). */
+  listVersions(processKey: string): Promise<ProcessDefinition[]>;
+  /** The BPMN XML of a process definition, by the definition's ID. */
+  getModel(definitionId: string): Promise<string>;
+  /**
+   * Where the running instances of a process definition are: for each element with any, how many wait there and how
+   * many incidents are open there. Camunda 8 gives these from statistics/element-instances, as Operate shows them.
+   */
+  elementCounts(definitionId: string): Promise<ElementCount[]>;
+  /** The average time of each element of a process definition, over the element instances that ended since then. */
+  elementDurations(definitionId: string, since: Date): Promise<ElementDuration[]>;
+  /** The open user tasks of a process definition whose due date is before `now`, by element. */
+  lateTasks(definitionId: string, now: Date): Promise<ElementLate[]>;
   /**
    * Starts a process for a business key, or returns the instance already running for it. The instance ID is null when
    * the engine refused a second instance but does not list the first one yet.
@@ -153,12 +230,20 @@ export interface BpmEngine {
   /** An instance as the engine has it now; null when the engine does not know it, or no longer. */
   getInstance(instanceId: string): Promise<InstanceState | null>;
   /**
+   * Cancels a running instance, with a reason the engine keeps where it can (Operaton's delete reason; Camunda 8 keeps
+   * none, so the plugin logs it in bpmEvents). An instance the engine does not know, or that ended, is left alone:
+   * `canceled` is false then (STORY-106).
+   */
+  cancelInstance(instanceId: string, reason: string): Promise<{ canceled: boolean }>;
+  /**
    * The instances of these processes that started or ended, or whose user tasks or incidents came or went, after a
    * time. Searches of Camunda 8 follow the engine by a moment, so callers look a little further back than they need.
    */
   changedInstances(processKeys: string[], since: Date): Promise<string[]>;
   /** The running instances of these processes, for the nightly check. */
   activeInstances(processKeys: string[]): Promise<string[]>;
+  /** How many instances of these processes run, and how many of them have an incident; a process with none is left out. */
+  processStatistics(processKeys: string[]): Promise<ProcessStatistics[]>;
   /** The open incidents of every process, newest first, up to `max`. */
   listIncidents(max: number): Promise<EngineIncident[]>;
   /** One open incident; null when the engine does not know it or it is resolved. */
@@ -170,6 +255,20 @@ export interface BpmEngine {
    * or it cannot be read. version() tells whether the API answers.
    */
   health(): Promise<string | null>;
+  /** The BPMN model (XML) of the version an instance runs; null when the engine does not know the instance. */
+  getInstanceModel(instanceId: string): Promise<string | null>;
+  /** The elements an instance has run and runs now, and the flows it took (STORY-098). */
+  getInstancePath(instanceId: string): Promise<InstancePath>;
+  /** Gives an open user task to a user (the NocoBase user ID, as the inbox sets it), also when someone has it. */
+  assignUserTask(taskId: string, assignee: string): Promise<void>;
+  /** Pauses a running instance until it is resumed: its tasks stay, but nothing goes on. */
+  suspendInstance(instanceId: string): Promise<void>;
+  resumeInstance(instanceId: string): Promise<void>;
+  /**
+   * Moves a running instance to another element of its model: the element runs whose IDs are in `from` (all that
+   * run now when empty) end, and the element `to` starts.
+   */
+  moveInstance(instanceId: string, move: { from: string[]; to: string; reason: string }): Promise<void>;
 }
 
 /** An engine error with a message the plugin translates; `values` fill its placeholders. */
@@ -180,4 +279,34 @@ export class BpmEngineError extends Error {
   constructor(message: string, public values: Record<string, unknown> = {}, public status?: number) {
     super(message);
   }
+}
+
+/** The finished element instances an average is taken over at most, so a busy process stays one quick read. */
+export const DURATION_ROWS = 10000;
+
+/** The average time of each element over its finished element instances, with ISO dates. */
+export function averageDurations(rows: { elementId: string; startedAt: string; endedAt: string }[]) {
+  const totals = new Map<string, { count: number; ms: number }>();
+  for (const row of rows) {
+    const ms = new Date(row.endedAt).getTime() - new Date(row.startedAt).getTime();
+    if (!row.elementId || !Number.isFinite(ms) || ms < 0) continue;
+    const total = totals.get(row.elementId) || { count: 0, ms: 0 };
+    total.count++;
+    total.ms += ms;
+    totals.set(row.elementId, total);
+  }
+  return [...totals].map(
+    ([elementId, total]): ElementDuration => ({
+      elementId,
+      count: total.count,
+      averageMs: Math.round(total.ms / total.count),
+    }),
+  );
+}
+
+/** How many times each element ID comes in a list, such as the elements of the late tasks. */
+export function tally(elementIds: (string | null | undefined)[]): ElementLate[] {
+  const counts = new Map<string, number>();
+  for (const id of elementIds) if (id) counts.set(id, (counts.get(id) || 0) + 1);
+  return [...counts].map(([elementId, count]) => ({ elementId, count }));
 }

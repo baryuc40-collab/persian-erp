@@ -36,6 +36,7 @@ const TRACKED = [
   'status',
   'currentStep',
   'currentStepId',
+  'stepStartedAt',
   'assigneeId',
   'candidateGroups',
   'dueAt',
@@ -56,6 +57,11 @@ export interface RegistryOptions {
 
 const DEFAULTS: RegistryOptions = { interval: 5000, lookbackMs: 60 * 60 * 1000, overlapMs: 10 * 1000, concurrency: 4 };
 const DAY_MS = 24 * 60 * 60 * 1000;
+// The lease of the look for changed instances, and the shortest one of the timed work.
+const SYNC_LEASE = 'registry.sync';
+export const MIN_LEASE_MS = 30 * 1000;
+// Entries of each cache of workflow keys by ID.
+const CACHE_SIZE = 10000;
 // Another app instance of a cluster changes bpmProcesses without this one seeing it, so the list is read again after this.
 const PROCESSES_TTL_MS = 60 * 1000;
 
@@ -80,6 +86,46 @@ const collectionOf = (name: unknown) => {
   return source === 'main' ? collection : name;
 };
 
+export interface HistoryStep {
+  id: string;
+  name: string | null;
+  /** ISO dates in UTC; endedAt is null while it waits there. */
+  startedAt: string;
+  endedAt: string | null;
+}
+
+const iso = (value: unknown, fallback: Date) => {
+  const date = value ? new Date(value as string) : fallback;
+  return (Number.isNaN(date.getTime()) ? fallback : date).toISOString();
+};
+
+/**
+ * The values of a row with the steps it went through (STORY-100): when the current step changes, the one before ends
+ * and the new one starts, at the time its source gives or now; when the instance ends, so does its last step. Values
+ * that do not name the current step leave the history as it is.
+ */
+export function withHistory(row: Row | null, values: Values, now: Date): Values {
+  if (!('currentStepId' in values) && !('status' in values)) return values;
+  const history: HistoryStep[] = [...((row?.get('history') as HistoryStep[]) || [])];
+  const last = history[history.length - 1];
+  const open = last && !last.endedAt ? last : null;
+  const stepId =
+    'currentStepId' in values ? (values.currentStepId as string | null) : row?.get('currentStepId') ?? null;
+  const ended = 'status' in values && !OPEN_STATUSES.includes(values.status as string);
+  let stepStartedAt = (values.stepStartedAt ?? row?.get('stepStartedAt') ?? null) as unknown;
+  if (open && (open.id !== stepId || ended)) {
+    history[history.length - 1] = { ...open, endedAt: iso(ended ? values.endedAt : null, now) };
+  }
+  if (stepId && !ended && (!open || open.id !== stepId)) {
+    // A step of the engine that is not a user task has no time of its own: it started when this row saw it.
+    const startedAt = iso(values.stepStartedAt, now);
+    history.push({ id: stepId, name: (values.currentStep as string) ?? null, startedAt, endedAt: null });
+    stepStartedAt = startedAt;
+  }
+  if (!stepId || ended) stepStartedAt = null;
+  return { ...values, history, stepStartedAt };
+}
+
 /**
  * The process registry of STORY-095: keeps bpmInstances up to date for the processes of bpmProcesses. NocoBase
  * workflows update their row at once, from the database events of executions, jobs and manual tasks. Instances of the
@@ -98,6 +144,12 @@ export class BpmRegistry {
   private versions = new Map<string, number>();
   private queue = new Map<string, { builder: Builder; id: string; event?: string }>();
   private flushing: Promise<void> | null = null;
+  // Workflow keys by the IDs of workflow events, which never change: workflows, nodes and executions.
+  private workflowKeys = new Map<string, string>();
+  private nodeWorkflows = new Map<string, string>();
+  private executionKeys = new Map<string, string>();
+  // The workflow events whose execution is being checked.
+  private checks = new Set<Promise<void>>();
 
   constructor(private bpm: PluginBpmServer, options: Partial<RegistryOptions> = {}) {
     const given = Object.entries(options).filter(([, value]) => value !== undefined && !Number.isNaN(value));
@@ -150,25 +202,98 @@ export class BpmRegistry {
     }
   }
 
+  /** Keeps an entry in one of the caches of IDs, dropping the oldest past CACHE_SIZE. */
+  private remember(map: Map<string, string>, key: string, value: string) {
+    map.delete(key);
+    map.set(key, value);
+    if (map.size > CACHE_SIZE) map.delete(map.keys().next().value);
+  }
+
+  /** The key of a workflow, which its versions share and which never changes. */
+  private async keyOfWorkflow(workflowId: unknown) {
+    if (workflowId === undefined || workflowId === null) return null;
+    const id = String(workflowId);
+    if (!this.workflowKeys.has(id)) {
+      const workflow = await this.db.getRepository('workflows').findOne({ filterByTk: id, fields: ['id', 'key'] });
+      if (!workflow) return null;
+      this.remember(this.workflowKeys, id, workflow.get('key'));
+    }
+    return this.workflowKeys.get(id);
+  }
+
+  /** The workflow key of a node, through its workflow. */
+  private async keyOfNode(nodeId: unknown) {
+    if (nodeId === undefined || nodeId === null) return null;
+    const id = String(nodeId);
+    if (!this.nodeWorkflows.has(id)) {
+      const node = await this.db.getRepository('flow_nodes').findOne({ filterByTk: id, fields: ['id', 'workflowId'] });
+      if (!node) return null;
+      this.remember(this.nodeWorkflows, id, String(node.get('workflowId')));
+    }
+    return this.keyOfWorkflow(this.nodeWorkflows.get(id));
+  }
+
+  /** The workflow key of an execution: from the cache, else from the row, once. */
+  private async keyOfExecution(executionId: string) {
+    if (!this.executionKeys.has(executionId)) {
+      const execution = await this.db
+        .getRepository('executions')
+        .findOne({ filterByTk: executionId, fields: ['id', 'key'] });
+      if (!execution) return null;
+      this.remember(this.executionKeys, executionId, execution.get('key'));
+    }
+    return this.executionKeys.get(executionId);
+  }
+
+  /**
+   * Reads an execution again when its workflow is a marked process's. The key comes from the row of the event, or
+   * from caches of IDs that never change, so the events of other workflows cost no query.
+   */
+  private async scheduleIfMarked(executionId: string, keyOf: () => Promise<string | null> | string | null) {
+    const keys = await this.keysOf('nocobase');
+    if (!keys.length) return;
+    const key = this.executionKeys.get(executionId) ?? (await keyOf());
+    if (!key) return;
+    this.remember(this.executionKeys, executionId, key);
+    if (keys.includes(key)) await this.schedule('nocobase', executionId);
+  }
+
   /** The database events of NocoBase workflows and of the process list. */
   listen() {
     const db = this.db;
-    const execution = (id: unknown, options?: { transaction?: Transaction }) => {
-      if (id !== undefined && id !== null) this.afterCommit(options, () => this.schedule('nocobase', String(id)));
+    const execution = (
+      id: unknown,
+      options: { transaction?: Transaction } | undefined,
+      keyOf: () => Promise<string | null> | string | null,
+    ) => {
+      if (id === undefined || id === null) return;
+      this.afterCommit(options, () => {
+        const check = this.scheduleIfMarked(String(id), keyOf)
+          .catch((error) => this.warn('an execution was not checked', error))
+          .finally(() => this.checks.delete(check));
+        this.checks.add(check);
+      });
     };
-    db.on('executions.afterCreate', (row: Row, options) => execution(row.get('id'), options));
-    db.on('executions.afterUpdate', (row: Row, options) => execution(row.get('id'), options));
+    db.on('executions.afterCreate', (row: Row, options) => execution(row.get('id'), options, () => row.get('key')));
+    db.on('executions.afterUpdate', (row: Row, options) => execution(row.get('id'), options, () => row.get('key')));
     // The dispatcher starts an execution with an update of the model.
     db.on('executions.afterBulkUpdate', (options) => {
       const id = options?.where?.id;
-      if (typeof id === 'string' || typeof id === 'number' || typeof id === 'bigint') execution(id, options);
+      if (typeof id === 'string' || typeof id === 'number' || typeof id === 'bigint') {
+        execution(id, options, () => this.keyOfExecution(String(id)));
+      }
     });
-    db.on('jobs.afterCreate', (row: Row, options) => execution(row.get('executionId'), options));
+    db.on('jobs.afterCreate', (row: Row, options) =>
+      execution(row.get('executionId'), options, () => this.keyOfNode(row.get('nodeId'))),
+    );
     db.on('jobs.afterBulkCreate', (rows: Row[], options) => {
-      for (const id of new Set(rows.map((row) => row.get('executionId')))) execution(id, options);
+      const byExecution = new Map(rows.map((row) => [row.get('executionId'), row.get('nodeId')]));
+      for (const [id, nodeId] of byExecution) execution(id, options, () => this.keyOfNode(nodeId));
     });
-    db.on('workflowManualTasks.afterCreate', (row: Row, options) => execution(row.get('executionId'), options));
-    db.on('workflowManualTasks.afterUpdate', (row: Row, options) => execution(row.get('executionId'), options));
+    const manualTask = (row: Row, options) =>
+      execution(row.get('executionId'), options, () => this.keyOfWorkflow(row.get('workflowId')));
+    db.on('workflowManualTasks.afterCreate', manualTask);
+    db.on('workflowManualTasks.afterUpdate', manualTask);
     const changed = (row: Row, options) =>
       this.afterCommit(options, () => {
         this.processes = null;
@@ -205,7 +330,9 @@ export class BpmRegistry {
 
   /** Until nothing more is asked for; resolves when the instances asked for so far are read. */
   async idle() {
-    while (this.flushing) await this.flushing;
+    while (this.flushing || this.checks.size) {
+      await Promise.all([this.flushing, ...this.checks]);
+    }
   }
 
   private async flush() {
@@ -290,6 +417,7 @@ export class BpmRegistry {
       status,
       currentStep: node ? node.get('title') || node.get('type') : null,
       currentStepId: node ? node.get('key') : null,
+      stepStartedAt: job ? job.get('createdAt') : null,
       assigneeId: assignees[0] ?? null,
       candidateGroups: null,
       dueAt: due,
@@ -359,6 +487,11 @@ export class BpmRegistry {
     const [collection, recordId] = splitBusinessKey(state.businessKey);
     const task = state.tasks[0];
     const dues = state.tasks.map((t) => t.dueAt).filter(Boolean) as string[];
+    // When it came to where it waits now: when its steps started, where the engine says (Camunda 8), else when its user
+    // tasks were made; the latest of them for steps side by side. Another step keeps the time its row first saw it.
+    const started = state.steps.map((step) => step.startedAt).filter(Boolean) as string[];
+    const created = state.tasks.map((t) => t.created).filter(Boolean) as string[];
+    const stepStartedAt = (started.length ? started : created).sort().pop();
     return {
       processId: process.get('id'),
       processKey: state.processKey,
@@ -369,6 +502,7 @@ export class BpmRegistry {
       status: state.status,
       currentStep: state.steps.map((step) => step.name || step.id).join('، ') || null,
       currentStepId: state.steps.map((step) => step.id).join(',') || null,
+      ...(stepStartedAt ? { stepStartedAt } : {}),
       assigneeId: userIdOf(task?.assignee),
       candidateGroups: state.tasks.length ? [...new Set(state.tasks.flatMap((t) => t.candidateGroups))] : null,
       dueAt: dues.length ? dues.sort()[0] : null,
@@ -387,13 +521,15 @@ export class BpmRegistry {
       async () => {
         const now = new Date();
         const row = await this.instances.findOne({ filter: { builder, instanceId } });
+        values = withHistory(row, values, now);
         if (!row) {
           const created = await this.instances.create({ values: { ...values, builder, instanceId, syncedAt: now } });
           if (event) await this.log(event, instanceId, values, { created: true });
           return created;
         }
         const changed = TRACKED.filter((field) => field in values && !same(row.get(field), values[field]));
-        const update = Object.fromEntries(changed.map((field) => [field, values[field]]));
+        const update: Values = Object.fromEntries(changed.map((field) => [field, values[field]]));
+        if ('history' in values && !same(row.get('history'), values.history)) update.history = values.history;
         await this.instances.update({ filterByTk: row.get('id'), values: { ...update, syncedAt: now } });
         if (event && changed.length) {
           await this.log(event, instanceId, values, {
@@ -542,16 +678,36 @@ export class BpmRegistry {
   }
 
   stop() {
+    const wasRunning = this.running;
     this.running = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    // Another app instance takes the look over at its next round, not once the lease runs out.
+    if (wasRunning) this.bpm.leases.release(SYNC_LEASE).catch(() => undefined);
+  }
+
+  /** How long the look for changed instances stays with one app instance of a cluster without a round of it. */
+  get leaseMs() {
+    return Math.max(this.options.interval * 3, MIN_LEASE_MS);
+  }
+
+  /**
+   * One round of the timer: the look for changed instances, by the app instance that holds its lease. The others note
+   * when they last saw it held, so the one that takes it over looks back over the time the lease may have run out.
+   */
+  async round(now = new Date()) {
+    if (!(await this.bpm.leases.hold(SYNC_LEASE, this.leaseMs))) {
+      this.since = new Date(now.getTime() - this.leaseMs);
+      return null;
+    }
+    return this.syncOnce(now);
   }
 
   private tick(ms: number) {
     if (!this.running) return;
     this.timer = setTimeout(async () => {
       try {
-        await this.syncOnce();
+        await this.round();
         this.lastError = null;
       } catch (error) {
         this.warn('the look for changed instances failed', error);
