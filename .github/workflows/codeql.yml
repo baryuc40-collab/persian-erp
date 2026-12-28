@@ -1,0 +1,53 @@
+name: CodeQL
+
+# Code scanning of the plugins and tools (STORY-110): on every pull request, on main and once a week, so a new
+# CodeQL query also reaches code nobody changed. Findings show in Security > Code scanning and on the pull request.
+# This is the advanced setup in a workflow file, so no repository setting has to be turned on first; leave the
+# default setup in Settings > Code security off, since GitHub runs only one of the two.
+on:
+  pull_request:
+    paths-ignore: ['docs/**', 'backlog/**', 'glossary/**', '**/*.md']
+  push:
+    branches: [main]
+  schedule:
+    # Saturdays 05:30 Tehran time.
+    - cron: '0 2 * * 6'
+  workflow_dispatch:
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # JavaScript covers TypeScript; actions checks the workflows themselves (untrusted input in run: lines).
+        language: [javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config: |
+            paths:
+              - packages/plugins/@persian-erp
+              - tools
+              - docker
+              - e2e
+              - .github/workflows
+            paths-ignore:
+              - '**/dist/**'
+              - '**/node_modules/**'
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: /language:${{ matrix.language }}

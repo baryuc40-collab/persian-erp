@@ -73,6 +73,22 @@ jobs:
       - name: Reference modules against the module standard
         run: node tools/check-module modules/*/*.erp-module.json
 
+  # Fails a pull request that adds or upgrades a dependency (yarn.lock, package.json, workflow actions) to a version
+  # with a known high or critical vulnerability (STORY-110). Older vulnerabilities show as Dependabot alerts.
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request' && github.event.action != 'labeled'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: on-failure
+
   build-test:
     name: Install, lint, build, test
     needs: changes

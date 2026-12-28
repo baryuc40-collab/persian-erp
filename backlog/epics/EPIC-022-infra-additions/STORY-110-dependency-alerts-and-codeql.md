@@ -2,7 +2,7 @@
 id: STORY-110
 epic: EPIC-022
 title: هشدار امنیتی وابستگی‌ها، بررسی وابستگی در PR و CodeQL
-status: todo
+status: done
 model: sonnet   # پیکربندی GitHub با الگوی روشن
 ---
 
@@ -30,6 +30,10 @@ model: sonnet   # پیکربندی GitHub با الگوی روشن
 - روشن کردن Dependabot alerts و CodeQL default setup دسترسی مدیر مخزن می‌خواهد. اگر توکن عامل آن را ندارد، صاحب پروژه این دو را در Settings ← Code security روشن می‌کند و گامش در `docs/plan/03-owner-tasks.md` می‌آید.
 - وابسته به [STORY-109](STORY-109-yarn-lock.md): بی lock، هشدارها و بررسی وابستگی نسخه‌ی واقعی را نمی‌بینند.
 
+## پیاده‌سازی
+- CodeQL به‌جای default setup با گردش‌کار `.github/workflows/codeql.yml` (advanced setup) اجرا می‌شود، چون توکن عامل اجازه‌ی تنظیمات Code security را ندارد و این راه کار صاحب پروژه را کم می‌کند. همان زبان‌ها (JavaScript/TypeScript و Actions) و مجموعه‌ی پرسش default را دارد، روی PR، main و هر شنبه.
+- روشن کردن Dependabot alerts همچنان با صاحب پروژه است: بند ۹ [`docs/plan/03-owner-tasks.md`](../../../docs/plan/03-owner-tasks.md).
+
 ## آزمون
 - آزمون خودکار: PR آزمایشی که بسته‌ای با آسیب‌پذیری شناخته‌شده اضافه کند و کار بررسی را بشکند (ادغام نمی‌شود).
 - بررسی دستی: تب Security پس از روشن شدن هشدارها و اولین اجرای CodeQL.
@@ -43,6 +47,6 @@ model: sonnet   # پیکربندی GitHub با الگوی روشن
 - **رمزهای غیرسرویسی:** secret scanning فقط الگوهای شناخته‌شده را می‌گیرد. پیش‌فرض: gitleaks اضافه نمی‌شود.
 
 ## تعریف انجام‌شده
-- [ ] کد و آزمون در یک PR
-- [ ] PR به این استوری لینک دارد
+- [x] کد و آزمون در یک PR
+- [x] PR به این استوری لینک دارد
 - [ ] بازبینی شد و ادغام شد
