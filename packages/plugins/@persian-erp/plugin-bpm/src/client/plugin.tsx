@@ -118,6 +118,47 @@ export class PluginBpmClient extends Plugin {
       BpmProcessesBlockModel,
       BpmMonitorBlockModel,
     });
+
+    // The engine's tasks in the task center, beside the workflows' own (STORY-101).
+    const tasks = workflow as
+      | {
+          registerTaskType?: (key: string, options: unknown) => void;
+          registerCollectionsToDataSource?: (collections: unknown[]) => void;
+        }
+      | undefined;
+    if (tasks?.registerTaskType) {
+      try {
+        const [client, workflowClient, { legacyTaskType, tasksCollection, TASK_TYPE }] = await Promise.all([
+          import('@nocobase/client'),
+          import('@nocobase/plugin-workflow/client'),
+          import('../client-v2/taskCenter'),
+        ]);
+        tasks.registerCollectionsToDataSource?.([tasksCollection]);
+        // That call only reaches the flow engine's data source, but the legacy task center lists through
+        // `List.Decorator`, which looks the collection up in this client's own data source. bpmTasks is not a
+        // database table, so the server never sends it: add it here, and again after each reload, which
+        // replaces the collections with the server's.
+        const main = this.app.dataSourceManager?.getDataSource?.('main');
+        if (main) {
+          const addTasks = () => main.collectionManager.addCollections([{ ...tasksCollection, hidden: true } as never]);
+          addTasks();
+          main.addReloadCallback(addTasks);
+        }
+        tasks.registerTaskType(
+          TASK_TYPE,
+          legacyTaskType(this.app.apiClient as never, {
+            useCollectionRecordData: client.useCollectionRecordData,
+            useDataBlockRequest: client.useDataBlockRequest,
+            useActionContext: client.useActionContext as never,
+            usePopupRecordContext: workflowClient.usePopupRecordContext as never,
+            // The app's router: a react-router-dom bundled into this plugin would have no router around it.
+            useNavigate: client.useNavigateNoUpdate as never,
+          }),
+        );
+      } catch (err) {
+        console.warn('[plugin-bpm] BPMN tasks were left out of the task center.', err);
+      }
+    }
   }
 }
 

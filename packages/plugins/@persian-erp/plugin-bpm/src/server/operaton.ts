@@ -14,6 +14,7 @@ import {
   ProcessDefinition,
   ProcessStatistics,
   ServiceTask,
+  TaskQuery,
   tally,
   UserTask,
   Variables,
@@ -349,6 +350,7 @@ export class OperatonEngine implements BpmEngine {
       candidateGroups,
       created: row.created,
       dueAt: fromOperatonDate(row.due),
+      formReference: row.formKey ?? null,
     };
   }
 
@@ -422,6 +424,65 @@ export class OperatonEngine implements BpmEngine {
     if (Object.keys(or).length) query.orQueries = [or];
     const rows = await this.call<Row[]>('POST', '/task', query);
     return this.userTasks(rows, filter.candidateGroups);
+  }
+
+  // The task query of an inbox query. A query by candidate groups leaves out the tasks someone took unless
+  // includeAssignedTasks is set; in an OR query each of its criteria is enough.
+  private taskQuery(query: TaskQuery): Row | null {
+    const body: Row = {};
+    const mine = query.assignee ? { assignee: query.assignee } : null;
+    const group = query.candidateGroups.length ? { candidateGroups: query.candidateGroups } : null;
+    if (query.scope === 'mine') {
+      if (!mine) return null;
+      Object.assign(body, mine);
+    } else if (query.scope === 'group') {
+      if (!group) return null;
+      Object.assign(body, group, query.unassigned ? {} : { includeAssignedTasks: true });
+    } else {
+      if (!mine && !group) return null;
+      body.orQueries = [{ ...mine, ...group, ...(group ? { includeAssignedTasks: true } : {}) }];
+    }
+    if (query.unassigned) body.unassigned = true;
+    if (query.dueBefore) body.dueBefore = toOperatonDate(new Date(query.dueBefore));
+    if (query.processKey) body.processDefinitionKey = query.processKey;
+    return body;
+  }
+
+  async searchUserTasks(query: TaskQuery, page: { offset: number; limit: number }) {
+    const body = this.taskQuery(query);
+    if (!body) return { items: [] as UserTask[], total: 0 };
+    const [rows, count] = await Promise.all([
+      this.call<Row[]>('POST', `/task?firstResult=${page.offset}&maxResults=${page.limit}`, {
+        ...body,
+        sorting: [{ sortBy: 'created', sortOrder: 'desc' }],
+      }),
+      this.call<Row>('POST', '/task/count', body),
+    ]);
+    return { items: await this.userTasks(rows, query.candidateGroups), total: Number(count?.count ?? 0) };
+  }
+
+  async countUserTasks(query: TaskQuery) {
+    const body = this.taskQuery(query);
+    if (!body) return 0;
+    return Number((await this.call<Row>('POST', '/task/count', body))?.count ?? 0);
+  }
+
+  async claimUserTask(taskId: string, assignee: string) {
+    try {
+      await this.call('POST', `/task/${encodeURIComponent(taskId)}/claim`, { userId: assignee });
+    } catch (error) {
+      // Tested on 2.1.5: a task someone else has claimed is a 500 TaskAlreadyClaimedException.
+      if (error instanceof BpmEngineError && /already claimed/i.test(String(error.values.message ?? ''))) {
+        const taken = new BpmEngineError('Someone else has taken this task', {}, 409);
+        taken.code = 'TAKEN';
+        throw taken;
+      }
+      throw error;
+    }
+  }
+
+  async unclaimUserTask(taskId: string) {
+    await this.call('POST', `/task/${encodeURIComponent(taskId)}/unclaim`);
   }
 
   async getUserTask(taskId: string) {

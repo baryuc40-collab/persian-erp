@@ -32,6 +32,11 @@ export interface UserTask {
   created: string;
   /** When it is due, an ISO date in UTC; null when it has no due date. */
   dueAt: string | null;
+  /**
+   * The form the model links to by reference instead of an engine form: zeebe:formDefinition externalReference of
+   * Camunda 8, operaton:formKey of Operaton. A `nocobase:` reference is a NocoBase form (STORY-101).
+   */
+  formReference?: string | null;
 }
 
 /** A field of a user task's form, as the model declares it (operaton:formField, or a linked Camunda form). */
@@ -43,6 +48,21 @@ export interface FormField {
   defaultValue: string | null;
   /** The choices of an enum field. */
   options: { id: string; name: string | null }[];
+}
+
+/**
+ * Which open user tasks a search of the inbox gives (STORY-101): `mine` those assigned to the assignee, `group` those of
+ * the candidate groups (also when someone took them), `any` either. `unassigned` keeps only tasks nobody took, and
+ * `dueBefore` only tasks due before that ISO date.
+ */
+export interface TaskQuery {
+  scope: 'mine' | 'group' | 'any';
+  assignee: string | null;
+  candidateGroups: string[];
+  unassigned?: boolean;
+  dueBefore?: string;
+  /** Only the tasks of this process: its BPMN process id. */
+  processKey?: string;
 }
 
 export interface ServiceTask {
@@ -209,7 +229,21 @@ export interface BpmEngine {
    * a task's `candidateGroups` may hold only those of them it has (Operaton), which is what the inbox checks.
    */
   listUserTasks(filter: { candidateGroups?: string[]; assignee?: string; businessKey?: string }): Promise<UserTask[]>;
+  /**
+   * One page of the open user tasks of a query, newest first, and how many there are in all (STORY-101). The engine
+   * pages them, so a page costs the same however many tasks there are.
+   */
+  searchUserTasks(
+    query: TaskQuery,
+    page: { offset: number; limit: number },
+  ): Promise<{ items: UserTask[]; total: number }>;
+  /** How many open user tasks a query has, without reading them. */
+  countUserTasks(query: TaskQuery): Promise<number>;
   getUserTask(taskId: string): Promise<UserTask | null>;
+  /** Gives an open task nobody has taken to the user; a BpmEngineError with code TAKEN when someone has (STORY-101). */
+  claimUserTask(taskId: string, assignee: string): Promise<void>;
+  /** Gives a taken task back to its candidate groups. */
+  unclaimUserTask(taskId: string): Promise<void>;
   /** The form fields of the task in its model; none when the model declares no form. */
   getTaskForm(task: UserTask): Promise<FormField[]>;
   completeUserTask(taskId: string, variables?: Variables): Promise<void>;
