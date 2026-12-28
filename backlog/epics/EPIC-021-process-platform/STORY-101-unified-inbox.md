@@ -2,7 +2,7 @@
 id: STORY-101
 epic: EPIC-021
 title: کارتابل یکپارچه در مرکز کار NocoBase
-status: in-progress
+status: done
 model: sonnet
 ---
 
@@ -54,7 +54,7 @@ model: sonnet
 - **فرم NocoBase در کار موتور** ([`nocobase-form.ts`](../../../packages/plugins/@persian-erp/plugin-bpm/src/server/nocobase-form.ts)):
   - نشانی فرم کار (`externalFormReference` در Camunda 8، `formKey` در Operaton) اگر با `nocobase:` شروع شود، فرم NocoBase است: `nocobase:<collection>?fields=a,b&required=b&readonly=a&decisions=approved:boolean!:تأیید`. شکل کامل در [راهنمای نصب](../../../docs/install/README.md#کارتابل-در-مرکز-کارها).
   - `bpmTasks:get` فیلدهای رکورد را به ترتیب فرم با برچسب، نوع، گزینه‌ها، الزامی و فقط‌خواندنی می‌دهد، و `formType: "nocobase"`.
-  - ثبت (`bpmTasks:complete`) فقط فیلدهای ویرایش‌پذیر `values.record` را می‌پذیرد، فیلدهای الزامی را بررسی می‌کند و رکورد را در یک تراکنش با تکمیل کار در موتور ذخیره می‌کند. اگر موتور نپذیرد، رکورد برمی‌گردد. فقط تصمیم‌ها به موتور می‌روند.
+  - ثبت (`bpmTasks:complete`) فقط فیلدهای ویرایش‌پذیر `values.record` را می‌پذیرد، فیلدهای الزامی را بررسی می‌کند و رکورد را در یک تراکنش با تکمیل کار در موتور ذخیره می‌کند. اگر موتور نپذیرد، رکورد برمی‌گردد. فقط تصمیم‌ها به موتور می‌روند، به‌علاوه‌ی کسی که مرحله را انجام داد (`assignee_<مرحله>`، STORY-104).
   - نشانی خراب خطای «فرم این کار درست نیست» می‌دهد. نشانی که با `nocobase:` شروع نشود، مثل قبل فرم موتور است.
 - **بلوک «کارتابل»** (STORY-082) می‌ماند و همین‌ها را دارد: صفحه‌بندی سرور، گزینه‌ها، برچسب مهلت، مسئول، برداشتن و فرم NocoBase ([`TaskInbox.tsx`](../../../packages/plugins/@persian-erp/plugin-bpm/src/client-v2/TaskInbox.tsx)).
 
@@ -74,6 +74,6 @@ model: sonnet
 - **کاربر حذف‌شده.** اگر مسئول کار در NocoBase نباشد، به‌جای نام، شناسه‌ی کاربر نشان داده می‌شود.
 
 ## تعریف انجام‌شده
-- [ ] کد و آزمون در یک PR
-- [ ] PR به این استوری لینک دارد
-- [ ] بازبینی شد و ادغام شد
+- [x] کد و آزمون در یک PR ([#153](https://github.com/baryuc40-collab/persian-erp/pull/153))
+- [x] PR به این استوری لینک دارد
+- [x] بازبینی شد و ادغام شد
