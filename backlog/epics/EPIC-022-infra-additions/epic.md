@@ -126,7 +126,7 @@ owner: mmsh
 | [STORY-112](STORY-112-restore-test.md) | آزمون بازگردانی پشتیبان در CI | زیاد | متوسط | sonnet | todo |
 | [STORY-113](STORY-113-upgrade-test-with-data.md) | آزمون ارتقا با داده، ماژول‌ها و فرایند | زیاد | زیاد | opus | todo |
 | [STORY-114](STORY-114-jalali-document-number.md) | شماره‌ی سند با سال شمسی | زیاد | متوسط | opus | todo |
-| [STORY-115](STORY-115-amount-in-words.md) | مبلغ به حروف | متوسط | کم | sonnet | todo |
+| [STORY-115](STORY-115-amount-in-words.md) | مبلغ به حروف | متوسط | کم | sonnet | done |
 | [STORY-116](STORY-116-rtl-print-view.md) | نمای چاپ و PDF راست‌به‌چپ | زیاد | متوسط | opus | todo |
 | [STORY-118](STORY-118-sms-notification-channel.md) | کانال اعلان پیامکی با سرویس‌دهنده‌ی ایرانی | متوسط | متوسط | sonnet | todo |
 | [STORY-119](STORY-119-official-holidays.md) | تعطیلات رسمی آماده برای تقویم کاری | متوسط | کم | sonnet | todo |

@@ -24,6 +24,14 @@ describe('Iranian currency', () => {
     expect(screen.getByText('12,500 Toman')).toBeTruthy();
   });
 
+  it('shows the amount in words below it when asked', () => {
+    render(<CurrencyText value={1200000} unit="toman" inWords />);
+    expect(screen.getByText('120,000 Toman')).toBeTruthy();
+    expect(screen.getByText('یکصد و بیست هزار تومان')).toBeTruthy();
+    render(<CurrencyText value={1200000} unit="toman" />);
+    expect(document.querySelectorAll('.persian-erp-amount-in-words')).toHaveLength(1);
+  });
+
   it('takes tomans and hands the form rials', () => {
     const Form = () => {
       const [rial, setRial] = useState<number | null>(null);

@@ -4,6 +4,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 // @ts-ignore
 import pkg from '../../../package.json';
+import { amountInWords } from '../../shared/amount-in-words';
 import { CurrencyUnit, formatAmount, rialToUnit, unitToRial } from '../../shared/iranian-currency';
 
 export type CurrencyProps = Omit<InputNumberProps, 'value' | 'onChange'> & {
@@ -42,20 +43,34 @@ export function CurrencyInput(props: CurrencyProps) {
   );
 }
 
-/** "12,500 تومان" for 125000 rials shown in tomans. */
+/** "12,500 تومان" for 125000 rials shown in tomans; with `inWords`, «دوازده هزار و پانصد تومان» below it. */
 export function CurrencyText(props: {
   value?: unknown;
   unit?: CurrencyUnit;
+  inWords?: boolean;
   className?: string;
   style?: React.CSSProperties;
 }) {
-  const { value, unit = 'rial', className, style } = props;
+  const { value, unit = 'rial', inWords, className, style } = props;
   const label = useUnitLabel(unit);
   const text = formatAmount(value, unit);
   if (!text) return null;
+  if (!inWords) {
+    return (
+      <span className={className} style={style}>
+        {text} {label}
+      </span>
+    );
+  }
+  // The words are Persian whatever the interface language: they are what a Persian document prints.
   return (
-    <span className={className} style={style}>
-      {text} {label}
+    <span className={className} style={{ display: 'inline-flex', flexDirection: 'column', ...style }}>
+      <span>
+        {text} {label}
+      </span>
+      <span className="persian-erp-amount-in-words" lang="fa" dir="rtl" style={{ opacity: 0.75 }}>
+        {amountInWords(value, unit)}
+      </span>
     </span>
   );
 }
