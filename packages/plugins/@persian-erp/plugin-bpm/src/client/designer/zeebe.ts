@@ -147,6 +147,24 @@ export function setProperty(moddle: Moddle, element: ModdleElement, name: string
   holder.properties = [...others, property];
 }
 
+export const COLLECTION_PROPERTY = `${PROPERTY_PREFIX}collection`;
+
+/** The process of a model: its first bpmn:Process (a collaboration's participants are not used here). */
+export function processOf(definitions: ModdleElement): ModdleElement | null {
+  return (definitions?.rootElements || []).find((root: ModdleElement) => is(root, 'bpmn:Process')) || null;
+}
+
+/** The collection of the process's records, whose forms its human tasks open (the business key «collection:id»). */
+export function getProcessCollection(definitions: ModdleElement): string | null {
+  const process = processOf(definitions);
+  return process ? getProperty(process, COLLECTION_PROPERTY) : null;
+}
+
+export function setProcessCollection(moddle: Moddle, definitions: ModdleElement, collection: string | null) {
+  const process = processOf(definitions);
+  if (process) setProperty(moddle, process, COLLECTION_PROPERTY, collection || null);
+}
+
 // --- FEEL -----------------------------------------------------------------------------------------------------------
 
 /** A value as a FEEL literal: true, false, or a string in double quotes. */

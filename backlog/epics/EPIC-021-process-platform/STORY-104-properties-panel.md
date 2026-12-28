@@ -47,11 +47,13 @@ model: sonnet
   - مسیر دروازه: `=approved = true` از تصمیم‌های کارهای انسانیِ پیش از دروازه.
   - `deadlinesOf` مهلت‌ها را برای `bpmProcesses.deadlines` (STORY-102) و `checkReferences` هشدارهای «بررسی مدل» را می‌دهد، از جمله «نقش این مرحله دیگر نیست».
 - فهرست‌ها: [`client/designer/sources.ts`](../../../packages/plugins/@persian-erp/plugin-bpm/src/client/designer/sources.ts) از `roles:list`، `users:list`، `flowModelTemplates:list` (فرم‌های ویرایش و ساخت مجموعه که قالب شده‌اند) و `workflows:list` با رویداد `bpm-service-task`.
-- پنل: [`client/designer/PropertiesPanel.tsx`](../../../packages/plugins/@persian-erp/plugin-bpm/src/client/designer/PropertiesPanel.tsx)، یک جزء antd که ویرایشگر STORY-103 کنار بوم برای شکل انتخاب‌شده نشان می‌دهد.
+- پنل: [`client/designer/PropertiesPanel.tsx`](../../../packages/plugins/@persian-erp/plugin-bpm/src/client/designer/PropertiesPanel.tsx)، یک جزء antd که ویرایشگر STORY-103 (`BpmnEditor.tsx`) کنار بوم، بالای پنل bpmn-js، برای شکل انتخاب‌شده نشان می‌دهد. بی‌انتخاب، پنل فرایند است و «مجموعه‌ی فرایند» (`zeebe:property` با نام `persian-erp:collection` روی `bpmn:Process`) در آن انتخاب می‌شود؛ فرم‌های کارهای انسانی از همین مجموعه‌اند.
+- «بررسی مدل»: هشدارهای `checkReferences` (نقش یا گردش‌کاری که دیگر نیست) کنار یافته‌های سرور (`bpmDesigns:validate`) در صفحه‌ی طراح می‌آیند. هشدارند و استقرار را نمی‌بندند.
+- استقرار: مهلت‌های `persian-erp:deadline` مدل در `bpmProcesses.deadlines` نوشته می‌شوند (`server/designer.ts`). مدلی که هیچ مهلتی ندارد، مهلت‌هایی را که با API گذاشته شده‌اند دست نمی‌زند.
 - سرور: شروع فرایند متغیر `requesterId` را می‌گذارد و انجام کار در کارتابل `assignee_<مرحله>` را ([`common/process-variables.ts`](../../../packages/plugins/@persian-erp/plugin-bpm/src/common/process-variables.ts)).
 
 ## پرسش‌های باز
-- **اتصال به ویرایشگر.** پنل پس از ادغام STORY-103 در ویرایشگر BPMN جا می‌گیرد: روی `selection.changed` شیء کسب‌وکار شکل را می‌گیرد و پس از هر تغییر نمودار به‌روز می‌شود. اگر STORY-103 `bpmn-js-properties-panel` را بیاورد، همین تابع‌ها پشت گروه‌های `PropertiesProvider` هم می‌نشینند.
+- **برگرداندن (undo).** پنل مدل را مستقیم می‌نویسد و تغییرهایش در پشته‌ی برگرداندن bpmn-js نیستند. اگر لازم شد، همین تابع‌ها پشت `modeling.updateModdleProperties` می‌روند.
 - **«کار پس از مهلت».** فعلاً دو گزینه دارد: «فرستادن هشدار دیرکرد» (قاعده‌ی `overdue` در STORY-099، پیش‌فرض) و «فقط نشان دادن دیرکرد». خواندن `persian-erp:afterDeadline` در پایش و گزینه‌ی «تشدید به نقش دیگر» کار بعدی است.
 - **واگذاری گروهی به کاربر.** کاربر، درخواست‌دهنده و مسئول مرحله‌ی قبل فقط مستقیم واگذار می‌شوند، چون کارتابل امروز `candidateUsers` را نمی‌خواند.
 - **فرم‌ها.** فهرست فرم‌ها قالب‌های فرم مجموعه (`flowModelTemplates`، پلاگین ui-templates) است. باز کردن همان فرم در کارتابل کار STORY-101 است.

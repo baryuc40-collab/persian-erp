@@ -158,8 +158,21 @@ export class BpmDesigner {
       hooks: false,
     });
     await this.register(processId, row.get('title') as string);
+    await this.recordDeadlines(processId, xml);
     ctx.body = await this.designs.findOne({ filterByTk: row.get('id'), appends: ['deployedBy'] });
     await next();
+  }
+
+  /**
+   * The deadlines of the steps that the properties panel wrote in the model (STORY-104) go in bpmProcesses.deadlines,
+   * where the working calendar counts them (STORY-102). A model with none leaves the deadlines set through the API.
+   */
+  private async recordDeadlines(key: string, xml: string) {
+    const deadlines = (await parseModel(xml))?.deadlines || {};
+    if (!Object.keys(deadlines).length) return;
+    await this.bpm.db
+      .getRepository(PROCESSES_COLLECTION)
+      .update({ filter: { builder: 'camunda', key }, values: { deadlines } });
   }
 
   /** A deployed model is a process of the organisation: it goes in bpmProcesses once (STORY-095). */

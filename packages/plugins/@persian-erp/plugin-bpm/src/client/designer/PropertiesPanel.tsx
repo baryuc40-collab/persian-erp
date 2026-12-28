@@ -8,7 +8,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 // @ts-ignore
 import pkg from '../../../package.json';
-import { listForms, listRoles, listServiceWorkflows, listUsers, Option, PanelApi } from './sources';
+import { listCollections, listForms, listRoles, listServiceWorkflows, listUsers, Option, PanelApi } from './sources';
 import {
   AfterDeadline,
   Assignment,
@@ -18,6 +18,7 @@ import {
   decisionsBefore,
   DEFAULT_DECISIONS,
   getFlowDecision,
+  getProcessCollection,
   getServiceTaskTopic,
   getUserTask,
   is,
@@ -25,6 +26,7 @@ import {
   Moddle,
   ModdleElement,
   setFlowDecision,
+  setProcessCollection,
   setServiceTaskTopic,
   setUserTask,
   stepsOf,
@@ -38,7 +40,7 @@ export interface PropertiesPanelProps {
   definitions: ModdleElement;
   /** The selected element's business object; nothing selected shows a hint. */
   element: ModdleElement | null;
-  /** The collection of the process's records, whose forms a human task can open. */
+  /** The collection of the process's records, whose forms a human task can open; by default the model's own. */
   collection?: string;
   onChange?: (element: ModdleElement) => void;
 }
@@ -80,8 +82,9 @@ function useList(load: () => Promise<Option[]>, deps: unknown[]) {
   return { options, loading };
 }
 
-function UserTaskProperties({ api, moddle, definitions, element, collection, onChange }: PropertiesPanelProps) {
+function UserTaskProperties({ api, moddle, definitions, element, collection: given, onChange }: PropertiesPanelProps) {
   const t = useT();
+  const collection = given ?? getProcessCollection(definitions) ?? undefined;
   const steps = useMemo(() => stepsOf(definitions), [definitions]);
   const [settings, setSettings] = useState<UserTaskSettings>(() => getUserTask(element, steps));
   useEffect(() => setSettings(getUserTask(element, steps)), [element, steps]);
@@ -375,11 +378,42 @@ function FlowProperties({ moddle, element, onChange }: PropertiesPanelProps) {
   );
 }
 
+function ProcessProperties({ api, moddle, definitions, element, onChange }: PropertiesPanelProps) {
+  const t = useT();
+  const [collection, setCollection] = useState(() => getProcessCollection(definitions));
+  useEffect(() => setCollection(getProcessCollection(definitions)), [definitions, element]);
+  const collections = useList(() => listCollections(api, (key) => t(key)), [api]);
+  return (
+    <Form layout="vertical" size="small">
+      <Form.Item
+        label={t('Collection of the process')}
+        extra={t('Each instance belongs to one record of this collection; its human tasks open the forms of it')}
+      >
+        <Select
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          loading={collections.loading}
+          options={collections.options}
+          value={collection ?? undefined}
+          onChange={(value) => {
+            setProcessCollection(moddle, definitions, value || null);
+            setCollection(getProcessCollection(definitions));
+            onChange?.(element);
+          }}
+          aria-label={t('Collection of the process')}
+        />
+      </Form.Item>
+    </Form>
+  );
+}
+
 export function PropertiesPanel(props: PropertiesPanelProps) {
   const t = useT();
   const { element } = props;
   let body: React.ReactNode;
   if (!element) body = <Empty description={t('Select a step to see its properties')} />;
+  else if (is(element, 'bpmn:Process')) body = <ProcessProperties {...props} />;
   else if (is(element, 'bpmn:UserTask')) body = <UserTaskProperties {...props} />;
   else if (is(element, 'bpmn:ServiceTask')) body = <ServiceTaskProperties {...props} />;
   else if (is(element, 'bpmn:SequenceFlow') && is(element.sourceRef, 'bpmn:ExclusiveGateway')) {

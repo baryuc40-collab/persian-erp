@@ -241,6 +241,17 @@ describe('bpm process designer', () => {
     expect((await app.db.getRepository('bpmDesigns').findOne({ filterByTk: id })).get('version')).toBe(2);
   });
 
+  it('puts the deadlines of the properties panel in the process list on deploying (STORY-104)', async () => {
+    const agent = await root();
+    const task =
+      '<zeebe:userTask /><zeebe:assignmentDefinition candidateGroups="manager" />' +
+      '<zeebe:properties><zeebe:property name="persian-erp:deadline" value="P2D" /></zeebe:properties>';
+    const { id } = (await agent.resource('bpmDesigns').create({ values: { xml: simpleModel({ task }) } })).body.data;
+    expect((await agent.resource('bpmDesigns').deploy({ filterByTk: id })).status).toBe(200);
+    const process = await app.db.getRepository('bpmProcesses').findOne({ filter: { key: 'leave_request' } });
+    expect(process.get('deadlines')).toEqual({ approve: 'P2D' });
+  });
+
   it('keeps a model with errors from the engine', async () => {
     const agent = await root();
     const { id } = (await agent.resource('bpmDesigns').create({ values: { xml: simpleModel({ task: '' }) } })).body.data;

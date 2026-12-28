@@ -200,6 +200,25 @@ export interface ParsedModel {
   processes: { id: string; name: string | null }[];
   /** Whether the file has a diagram (BPMN DI) with shapes, without which no viewer can show it. */
   hasDiagram: boolean;
+  /**
+   * The deadlines the properties panel wrote on the steps (STORY-104), the zeebe:property persian-erp:deadline, by
+   * step ID, for bpmProcesses.deadlines (STORY-102).
+   */
+  deadlines: Record<string, string>;
+}
+
+const DEADLINE_PROPERTY = 'persian-erp:deadline';
+
+function deadlinesOf(container: Element, deadlines: Record<string, string> = {}) {
+  for (const element of container.flowElements || []) {
+    if (element.flowElements) deadlinesOf(element, deadlines);
+    const properties = (element.extensionElements?.values || []).find((value: Element) =>
+      value.$instanceOf('zeebe:Properties'),
+    );
+    const deadline = (properties?.properties || []).find((item: Element) => item.name === DEADLINE_PROPERTY)?.value;
+    if (typeof deadline === 'string' && deadline) deadlines[element.id] = deadline;
+  }
+  return deadlines;
 }
 
 /**
@@ -234,7 +253,11 @@ export async function parseModel(xml: string): Promise<ParsedModel | null> {
     .filter((element: Element) => element.$instanceOf('bpmn:Process'))
     .map((element: Element) => ({ id: element.id as string, name: element.name || null }));
   const hasDiagram = (root.diagrams || []).some((diagram: Element) => (diagram.plane?.planeElement || []).length > 0);
-  return { processes, hasDiagram };
+  const deadlines: Record<string, string> = {};
+  for (const process of root.rootElements || []) {
+    if (process.$instanceOf('bpmn:Process')) deadlinesOf(process, deadlines);
+  }
+  return { processes, hasDiagram, deadlines };
 }
 
 /**

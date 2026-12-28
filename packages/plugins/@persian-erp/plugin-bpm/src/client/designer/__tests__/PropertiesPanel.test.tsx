@@ -4,7 +4,14 @@ import zeebe from 'zeebe-bpmn-moddle/resources/zeebe.json';
 import React from 'react';
 import { PropertiesPanel, toDuration, fromDuration } from '../PropertiesPanel';
 import { PanelApi } from '../sources';
-import { getFlowDecision, getServiceTaskTopic, getUserTask, setUserTask, DEFAULT_DECISIONS } from '../zeebe';
+import {
+  DEFAULT_DECISIONS,
+  getFlowDecision,
+  getProcessCollection,
+  getServiceTaskTopic,
+  getUserTask,
+  setUserTask,
+} from '../zeebe';
 
 // The properties panel of the process designer (STORY-104): lists from NocoBase's API, choices into the model.
 // Without translations loaded the test sees the English keys.
@@ -29,6 +36,10 @@ const api = (): PanelApi & { urls: string[] } => {
     ],
     'users:list': [{ id: 7, nickname: 'مریم' }],
     'flowModelTemplates:list': [{ uid: 'form1', name: 'فرم تأیید مرخصی' }],
+    'collections:list': [
+      { name: 'leave_requests', title: 'درخواست‌های مرخصی' },
+      { name: 'hidden_one', title: 'پنهان', hidden: true },
+    ],
     'workflows:list': [
       { id: 1, title: 'خبر دادن', config: { topic: 'notify-requester' }, enabled: true },
       { id: 2, title: 'تکراری', config: { topic: 'notify-requester' }, enabled: true },
@@ -137,6 +148,20 @@ describe('the properties panel (STORY-104)', () => {
     expect(getFlowDecision(byId('yes'))).toEqual({ variable: 'approved', value: true });
     expect(screen.getByText('=approved = true')).toBeTruthy();
   });
+
+  it('chooses the collection of the process, whose forms its human tasks then open', async () => {
+    const { moddle, definitions, byId } = await load();
+    const { unmount } = render(
+      <PropertiesPanel api={api()} moddle={moddle} definitions={definitions} element={byId('leave_request')} />,
+    );
+    await pick('Collection of the process', 'درخواست‌های مرخصی');
+    expect(getProcessCollection(definitions)).toBe('leave_requests');
+    expect(document.querySelectorAll('.ant-select-item-option')).toHaveLength(1);
+    unmount();
+    render(<PropertiesPanel api={api()} moddle={moddle} definitions={definitions} element={byId('approve')} />);
+    await pick('Form', 'فرم تأیید مرخصی');
+    expect(getUserTask(byId('approve')).form).toEqual({ collection: 'leave_requests', form: 'form1' });
+  }, 30000);
 
   it('shows a hint without a selection', () => {
     render(<PropertiesPanel api={api()} moddle={{ create: () => ({}) }} definitions={{}} element={null} />);

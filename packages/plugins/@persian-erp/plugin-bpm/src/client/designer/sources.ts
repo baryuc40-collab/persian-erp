@@ -98,3 +98,17 @@ export async function listServiceWorkflows(api: PanelApi): Promise<(Option & { e
   }
   return options;
 }
+
+/** The collections of the main data source, by their name, without NocoBase's hidden ones. */
+export async function listCollections(api: PanelApi, t?: (key: string) => string): Promise<Option[]> {
+  const response = await api.request({
+    url: 'collections:list',
+    params: { paginate: false, fields: ['name', 'title', 'hidden'] },
+  });
+  return rows(response)
+    .filter((collection) => collection?.name && !collection.hidden)
+    .map((collection) => ({
+      value: String(collection.name),
+      label: compileTitle(label(collection.title, collection.name), t),
+    }));
+}
