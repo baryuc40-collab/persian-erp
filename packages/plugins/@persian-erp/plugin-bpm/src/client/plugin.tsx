@@ -2,6 +2,7 @@ import { Plugin } from '@nocobase/client';
 import React from 'react';
 // @ts-ignore
 import pkg from '../../package.json';
+import { BpmMonitorBlockModel, BpmProcessesBlockModel } from '../client-v2/ProcessesBlockModel';
 import { BpmTaskInboxBlockModel } from '../client-v2/TaskInboxBlockModel';
 import {
   BpmMyRequestsBlockModel,
@@ -99,12 +100,15 @@ export class PluginBpmClient extends Plugin {
       }
     }
 
-    // The task inbox block of modern pages (STORY-082), and the start, requests and status blocks (STORY-100).
+    // The task inbox block of modern pages (STORY-082), the start, requests and status blocks (STORY-100), and the
+    // process management and monitoring blocks of the «Processes» menu (STORY-096).
     this.flowEngine.registerModels({
       BpmTaskInboxBlockModel,
       BpmStartBlockModel,
       BpmMyRequestsBlockModel,
       BpmProcessStatusBlockModel,
+      BpmProcessesBlockModel,
+      BpmMonitorBlockModel,
     });
   }
 }
