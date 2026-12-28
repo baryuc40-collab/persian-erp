@@ -40,6 +40,14 @@ export class IranianCurrencyFieldInterface extends CollectionFieldInterface {
         { label: t('Toman'), value: 'toman' },
       ],
     },
+    'uiSchema.x-component-props.inWords': {
+      type: 'boolean',
+      title: t('Amount in words'),
+      'x-content': t('Show the amount in words below it'),
+      'x-component': 'Checkbox',
+      'x-decorator': 'FormItem',
+      default: false,
+    },
   };
   filterable = { operators: operators.number };
   titleUsable = true;

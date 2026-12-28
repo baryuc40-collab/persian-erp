@@ -20,8 +20,8 @@ export function registerCurrencyModels(flowEngine: FlowEngine) {
 
   class DisplayIranianCurrencyFieldModel extends DisplayBase {
     renderComponent(value: unknown) {
-      const { unit, className, style } = this.props;
-      return <CurrencyText value={value} unit={unit} className={className} style={style} />;
+      const { unit, inWords, className, style } = this.props;
+      return <CurrencyText value={value} unit={unit} inWords={inWords} className={className} style={style} />;
     }
   }
 
