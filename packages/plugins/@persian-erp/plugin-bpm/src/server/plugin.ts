@@ -22,6 +22,7 @@ import { BpmEvents, EventFields, EVENTS_COLLECTION, TrackOptions } from './event
 import { EngineSettings } from './http';
 import { BpmInstances, HISTORY_COLLECTION, INSTANCES_SNIPPET, MANAGER_ACTIONS } from './instances';
 import { BpmLeases, LEASES_COLLECTION } from './leases';
+import { BpmMenu } from './menu';
 import { MESSAGE_INSTRUCTION, SendMessageInstruction } from './message-instruction';
 import {
   BpmModels,
@@ -38,6 +39,7 @@ import { OperatonEngine } from './operaton';
 import { BpmOutbox, OUTBOX_COLLECTION } from './outbox';
 import { BpmMenus } from './menus';
 import { BpmRequests, REQUESTS_RESOURCE } from './requests';
+import { BpmProcessStats } from './processes';
 import { BpmProcessPage } from './process-page';
 import { BpmRegistry, BUILDERS, INSTANCES_COLLECTION, PROCESSES_COLLECTION } from './registry';
 import { SERVICE_TASK_TRIGGER, ServiceTaskTrigger } from './service-task-trigger';
@@ -147,6 +149,18 @@ export class PluginBpmServer extends Plugin {
 
   /** The page of one process: its diagram with the numbers of each step, and its open instances (STORY-097). */
   processPage = new BpmProcessPage(this);
+
+  /** The «Processes» menu, made on install, and the counts of its process management page (STORY-096). */
+  menu = new BpmMenu(this);
+  processStats = new BpmProcessStats(this);
+
+  async install() {
+    try {
+      await this.menu.ensure();
+    } catch (error) {
+      this.app.logger.warn(`bpm: the processes menu could not be made: ${(error as Error).message}`, { module: 'bpm' });
+    }
+  }
 
   async beforeLoad() {
     this.db.collection(bpmSettingsCollection);
@@ -288,6 +302,17 @@ export class PluginBpmServer extends Plugin {
         await next();
       },
       { tag: 'bpm-read-only', before: 'acl' },
+    );
+    // `bpmProcesses:list?stats=true`: each process with the counts of the process management page (STORY-096).
+    this.app.resourceManager.use(
+      async (ctx: Context, next: Next) => {
+        await next();
+        const { resourceName, actionName, params } = ctx.action || {};
+        if (resourceName !== PROCESSES_COLLECTION || actionName !== 'list') return;
+        if (![true, 'true', '1', 1].includes(params?.stats)) return;
+        await this.addProcessStats(ctx);
+      },
+      { tag: 'bpm-process-stats', after: 'acl' },
     );
     this.app.resourceManager.registerActionHandlers({
       [`${OUTBOX_COLLECTION}:resend`]: (ctx: Context, next: Next) => this.outboxAction(ctx, next, 'resend'),
@@ -563,6 +588,23 @@ export class PluginBpmServer extends Plugin {
       values[name] = [...new Set((value as string[]).map((item) => item.trim()))];
     }
     ctx.action.params.values = values;
+  }
+
+  private async addProcessStats(ctx: Context) {
+    const body = ctx.body as { rows?: unknown[] } | unknown[] | null;
+    const rows = (Array.isArray(body) ? body : body?.rows) as { get(name: string): any; toJSON?(): object }[];
+    if (!Array.isArray(rows) || !rows.length) return;
+    const { stats } = await this.processStats.compute(rows, new Date(), (error) =>
+      error instanceof BpmEngineError
+        ? this.tr(ctx, error.message, error.values)
+        : (error as Error)?.message || String(error),
+    );
+    const withStats = rows.map((row) => ({
+      ...(typeof row.toJSON === 'function' ? row.toJSON() : row),
+      stats: stats.get(String(row.get('id'))) ?? null,
+    }));
+    if (Array.isArray(body)) ctx.body = withStats;
+    else ctx.body = { ...body, rows: withStats };
   }
 
   /** An action whose errors of the plugin are answered in the user's language, with their status or 400. */

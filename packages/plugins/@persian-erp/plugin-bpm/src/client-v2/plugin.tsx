@@ -6,6 +6,7 @@ import { InstancesPage } from '../client/InstancePage';
 import { MonitorPage } from '../client/MonitorPage';
 import { ProcessPage } from '../client/ProcessPage';
 import { WorkingCalendarPage } from '../client/WorkingCalendarPage';
+import { BpmMonitorBlockModel, BpmProcessesBlockModel } from './ProcessesBlockModel';
 import { BpmTaskInboxBlockModel } from './TaskInboxBlockModel';
 import { BpmMyRequestsBlockModel, BpmProcessStatusBlockModel, BpmStartBlockModel } from './RequestBlockModels';
 
@@ -99,12 +100,15 @@ export class PluginBpmClientV2 extends Plugin {
       }
     }
 
-    // The task inbox block of modern pages (STORY-082), and the start, requests and status blocks (STORY-100).
+    // The task inbox block of modern pages (STORY-082), the start, requests and status blocks (STORY-100), and the
+    // process management and monitoring blocks of the «Processes» menu (STORY-096).
     this.flowEngine.registerModels({
       BpmTaskInboxBlockModel,
       BpmStartBlockModel,
       BpmMyRequestsBlockModel,
       BpmProcessStatusBlockModel,
+      BpmProcessesBlockModel,
+      BpmMonitorBlockModel,
     });
   }
 }
