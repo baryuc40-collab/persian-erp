@@ -15,6 +15,7 @@ import { InstancesPage } from './InstancePage';
 import { MonitorPage } from './MonitorPage';
 import { ProcessDesignerPage } from './ProcessDesignerPage';
 import { ProcessPage } from './ProcessPage';
+import { VersionsPage } from './VersionsPage';
 import { WorkingCalendarPage } from './WorkingCalendarPage';
 
 const START_INSTRUCTION = 'bpm-start';
@@ -70,6 +71,13 @@ export class PluginBpmClient extends Plugin {
     this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.designer`, {
       title: `{{t("Process design", { ns: "${pkg.name}" })}}`,
       Component: () => <ProcessDesignerPage api={this.app.apiClient} />,
+      aclSnippet: 'pm.bpm',
+    });
+
+    // The versions of a process and the migration of its instances (STORY-105), a tab of its own.
+    this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.versions`, {
+      title: `{{t("Versions and migration", { ns: "${pkg.name}" })}}`,
+      Component: () => <VersionsPage api={this.app.apiClient} />,
       aclSnippet: 'pm.bpm',
     });
 

@@ -390,6 +390,10 @@ const HistoryList = ({ entries }: { entries: HistoryEntry[] }) => {
         return t('{{user}} canceled it', { user });
       case 'move':
         return t('{{user}} moved it to «{{step}}»', { user, step: step(entry) });
+      case 'migrate':
+        return entry.detail?.ok
+          ? t('{{user}} moved it to version {{version}}', { user, version: entry.detail?.to })
+          : t('{{user}} could not move it to version {{version}}', { user, version: entry.detail?.to });
       case 'current':
         return t('It waits at «{{step}}»', { step: step(entry) });
       default:

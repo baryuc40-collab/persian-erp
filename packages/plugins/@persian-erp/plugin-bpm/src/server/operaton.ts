@@ -11,8 +11,11 @@ import {
   InstancePath,
   FormField,
   InstanceState,
+  MigrationPlan,
+  MigrationResult,
   ProcessDefinition,
   ProcessStatistics,
+  refused,
   ServiceTask,
   TaskQuery,
   tally,
@@ -24,6 +27,13 @@ import { EngineSettings, engineRequest } from './http';
 export type OperatonSettings = EngineSettings;
 
 type Row = Record<string, any>;
+
+// A migration one instance at a time (STORY-105) tells its results this often, so the plugin's row shows how it goes.
+const PROGRESS_EVERY = 50;
+const PROGRESS_MS = 5000;
+// Answers in a row that do not come before a migration gives up on the engine.
+const GIVE_UP_AFTER = 3;
+const MULTI_INSTANCE_BODY = '#multiInstanceBody';
 
 // Variables of Operaton's REST API: {name: {value, type}}. Only the simple types of decision 0007 go in or come out.
 const toOperaton = (variables: Variables = {}) =>
@@ -77,6 +87,17 @@ function waitingActivities(tree: Row): { id: string; name: string | null }[] {
     ...transitions.map((t) => ({ id: t.activityId, name: t.activityName ?? null })),
   ];
   return inner.length ? inner : own;
+}
+
+/** Every activity of an activity instance tree but the process itself: what a migration has to pair. */
+function activeActivities(tree: Row): string[] {
+  const own = tree?.activityType === 'processDefinition' ? [] : [tree?.activityId];
+  const inner = [
+    ...(tree?.childActivityInstances || []).flatMap(activeActivities),
+    ...(tree?.childTransitionInstances || []).map((t: Row) => t.activityId),
+  ];
+  // A multi-instance body is the activity's own ID with #multiInstanceBody; its pair is the activity's.
+  return [...own, ...inner].filter(Boolean).map((id: string) => id.replace(MULTI_INSTANCE_BODY, ''));
 }
 
 /** The cancel instructions for the innermost activity and transition instances of a tree, which a move ends. */
@@ -631,6 +652,90 @@ export class OperatonEngine implements BpmEngine {
       }),
     );
     return counts.filter((count) => count.running);
+  }
+
+  async versionInstances(definitionId: string) {
+    const rows = await this.all('POST', '/process-instance', { processDefinitionId: definitionId });
+    return rows.map((row) => ({ instanceId: String(row.id), suspended: !!row.suspended }));
+  }
+
+  async activeElements(instanceId: string) {
+    let tree: Row;
+    try {
+      tree = await this.call<Row>('GET', `/process-instance/${encodeURIComponent(instanceId)}/activity-instances`);
+    } catch (error) {
+      if (error instanceof BpmEngineError && error.status === 404) return [];
+      throw error;
+    }
+    return [...new Set(activeActivities(tree))];
+  }
+
+  // Operaton has batches too, but their failures are failed jobs to dig out; one instance at a time answers for
+  // itself, and a refused one leaves the others to move. Operaton checks the whole plan for each instance, so the pair
+  // of an activity that runs for each item of a list takes the pair of its multi-instance body with it.
+  async migrate(plan: MigrationPlan, instanceIds: string[], progress?: (results: MigrationResult[]) => Promise<void>) {
+    const instructions = plan.mappings.flatMap((pair) => [
+      ...(pair.multiInstance
+        ? [
+            {
+              sourceActivityIds: [`${pair.source}${MULTI_INSTANCE_BODY}`],
+              targetActivityIds: [`${pair.target}${MULTI_INSTANCE_BODY}`],
+            },
+          ]
+        : []),
+      { sourceActivityIds: [pair.source], targetActivityIds: [pair.target] },
+    ]);
+    const migrationPlan = {
+      sourceProcessDefinitionId: plan.sourceDefinitionId,
+      targetProcessDefinitionId: plan.targetDefinitionId,
+      instructions,
+    };
+    const results: MigrationResult[] = [];
+    let told = 0;
+    let toldAt = Date.now();
+    // Answers in a row that did not come; after a few the engine is away, and the rest are not tried one by one.
+    let unanswered = 0;
+    let lastError: string | null = null;
+    const tell = async (all: boolean) => {
+      if (!progress || told === results.length) return;
+      if (!all && results.length - told < PROGRESS_EVERY && Date.now() - toldAt < PROGRESS_MS) return;
+      const fresh = results.slice(told);
+      told = results.length;
+      toldAt = Date.now();
+      await progress(fresh);
+    };
+    for (const instanceId of instanceIds) {
+      if (unanswered >= GIVE_UP_AFTER) {
+        results.push({ instanceId, ok: false, error: lastError });
+        continue;
+      }
+      try {
+        await this.call('POST', '/migration/execute', { migrationPlan, processInstanceIds: [instanceId] });
+        results.push({ instanceId, ok: true, error: null });
+        unanswered = 0;
+      } catch (error) {
+        const message = String(
+          (error instanceof BpmEngineError ? error.values.message ?? error.values.reason : null) ??
+            (error as Error).message,
+        );
+        // A clear no is this instance's; after no answer it may have moved, which the plugin looks at later.
+        if (refused(error)) {
+          results.push({ instanceId, ok: false, error: message });
+          unanswered = 0;
+        } else {
+          results.push({ instanceId, ok: false, error: message, unsure: true });
+          unanswered++;
+          lastError = message;
+        }
+      }
+      await tell(false);
+    }
+    await tell(true);
+    return { batchId: null, results };
+  }
+
+  async migrationBatch() {
+    return { done: true, results: [] as MigrationResult[], error: null };
   }
 
   private async incident(row: Row): Promise<EngineIncident> {

@@ -11,8 +11,11 @@ import {
   InstancePath,
   FormField,
   InstanceState,
+  MigrationPlan,
+  MigrationResult,
   ProcessDefinition,
   ProcessStatistics,
+  refused,
   ServiceTask,
   TaskQuery,
   tally,
@@ -46,6 +49,15 @@ const ELEMENT_STATES: Record<string, ElementRun['state']> = {
   COMPLETED: 'completed',
   TERMINATED: 'terminated',
 };
+
+// A batch operation in one of these has seen to all its items, once none of them is still ACTIVE.
+const BATCH_DONE = ['COMPLETED', 'PARTIALLY_COMPLETED', 'FAILED', 'CANCELED'];
+
+/** The engine's own words for a failed request, without the plugin's «The BPMN engine answered …» around them. */
+export const engineMessage = (error: unknown) =>
+  error instanceof BpmEngineError
+    ? String(error.values.message ?? error.values.reason ?? error.message)
+    : (error as Error)?.message || String(error);
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -620,6 +632,80 @@ export class Camunda8Engine implements BpmEngine {
       if (items.length < SEARCH_LIMIT) break;
     }
     return [...counts.values()];
+  }
+
+  async versionInstances(definitionId: string) {
+    const rows = await this.searchAll('/process-instances/search', {
+      filter: { processDefinitionKey: definitionId, state: { $in: RUNNING_STATES } },
+    });
+    return rows.map((row) => ({ instanceId: String(row.processInstanceKey), suspended: row.state === 'SUSPENDED' }));
+  }
+
+  // The element statistics of one instance (8.8 and after): each element with how many of it run now. One stuck on an
+  // incident is counted under incidents, not active, and still has to be paired.
+  async activeElements(instanceId: string) {
+    let result: Row;
+    try {
+      result = await this.call<Row>(
+        'GET',
+        `/process-instances/${encodeURIComponent(instanceId)}/statistics/element-instances`,
+      );
+    } catch (error) {
+      if (error instanceof BpmEngineError && (error.status === 404 || error.status === 400)) return [];
+      throw error;
+    }
+    return (result?.items || [])
+      .filter((item: Row) => (Number(item.active) || 0) + (Number(item.incidents) || 0) > 0)
+      .map((item: Row) => item.elementId as string);
+  }
+
+  async migrate(plan: MigrationPlan, instanceIds: string[]) {
+    const migrationPlan = {
+      targetProcessDefinitionKey: plan.targetDefinitionId,
+      mappingInstructions: plan.mappings.map((pair) => ({
+        sourceElementId: pair.source,
+        targetElementId: pair.target,
+      })),
+    };
+    if (instanceIds.length === 1) {
+      // One instance moves at once and answers for itself.
+      const [instanceId] = instanceIds;
+      try {
+        await this.call('POST', `/process-instances/${encodeURIComponent(instanceId)}/migration`, migrationPlan);
+        return { batchId: null, results: [{ instanceId, ok: true, error: null }] };
+      } catch (error) {
+        // The engine refused this instance; no answer, a timeout or a 5xx may have moved it, which the caller checks.
+        if (!refused(error)) throw error;
+        return { batchId: null, results: [{ instanceId, ok: false, error: engineMessage(error) }] };
+      }
+    }
+    const result = await this.call<Row>('POST', '/process-instances/migration', {
+      filter: { processInstanceKey: { $in: instanceIds } },
+      migrationPlan,
+    });
+    return { batchId: String(result.batchOperationKey), results: [] as MigrationResult[] };
+  }
+
+  async migrationBatch(batchId: string) {
+    let batch: Row;
+    try {
+      batch = await this.call<Row>('GET', `/batch-operations/${encodeURIComponent(batchId)}`);
+    } catch (error) {
+      // A batch just made may not be in the searches yet.
+      if (error instanceof BpmEngineError && error.status === 404) return { done: false, results: [], missing: true };
+      throw error;
+    }
+    const items = await this.searchAll('/batch-operation-items/search', { filter: { batchOperationKey: batchId } });
+    const results: MigrationResult[] = items
+      .filter((item) => ['COMPLETED', 'FAILED', 'CANCELED', 'SKIPPED'].includes(item.state))
+      .map((item) => ({
+        instanceId: String(item.processInstanceKey ?? item.itemKey),
+        ok: item.state === 'COMPLETED',
+        error: item.state === 'COMPLETED' ? null : item.errorMessage || item.state,
+      }));
+    const done = BATCH_DONE.includes(batch.state) && !items.some((item) => item.state === 'ACTIVE');
+    const errors = (batch.errors || []).map((error: Row) => error.message || error.type).filter(Boolean);
+    return { done, results, error: errors.length ? errors.join('; ') : null };
   }
 
   /** The name of an element; the incident does not carry it, its element instance does. */

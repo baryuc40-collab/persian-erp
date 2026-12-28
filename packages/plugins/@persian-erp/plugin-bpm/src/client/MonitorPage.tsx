@@ -77,7 +77,7 @@ interface AlertRow {
 }
 
 interface Failure {
-  kind: 'incident' | 'execution' | 'outbox';
+  kind: 'incident' | 'execution' | 'outbox' | 'migration';
   id: string;
   processKey: string | null;
   processTitle: string | null;
@@ -341,7 +341,12 @@ export const MonitorPage = ({ api }: { api: MonitorApi }) => {
               dataIndex: 'kind',
               width: 120,
               render: (kind: Failure['kind']) =>
-                ({ incident: t('Incident'), execution: t('Workflow execution'), outbox: t('Outbox') }[kind]),
+                ({
+                  incident: t('Incident'),
+                  execution: t('Workflow execution'),
+                  outbox: t('Outbox'),
+                  migration: t('Migration to another version'),
+                }[kind]),
             },
             {
               title: t('Process'),

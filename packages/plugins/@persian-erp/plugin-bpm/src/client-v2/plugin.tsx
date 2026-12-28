@@ -6,6 +6,7 @@ import { InstancesPage } from '../client/InstancePage';
 import { MonitorPage } from '../client/MonitorPage';
 import { ProcessDesignerPage } from '../client/ProcessDesignerPage';
 import { ProcessPage } from '../client/ProcessPage';
+import { VersionsPage } from '../client/VersionsPage';
 import { WorkingCalendarPage } from '../client/WorkingCalendarPage';
 import { BpmMonitorBlockModel, BpmProcessesBlockModel } from './ProcessesBlockModel';
 import { BpmTaskInboxBlockModel } from './TaskInboxBlockModel';
@@ -73,6 +74,14 @@ export class PluginBpmClientV2 extends Plugin {
       key: 'designer',
       title: this.t('Process design'),
       Component: () => <ProcessDesignerPage api={this.app.apiClient} />,
+    });
+
+    // The versions of a process and the migration of its instances (STORY-105), as a tab of its own.
+    this.pluginSettingsManager.addPageTabItem({
+      menuKey: BPM_SETTINGS_KEY,
+      key: 'versions',
+      title: this.t('Versions and migration'),
+      Component: () => <VersionsPage api={this.app.apiClient} />,
     });
 
     const workflow = (this.app.pm.get('workflow') || this.app.pm.get('@nocobase/plugin-workflow')) as
