@@ -38,6 +38,6 @@ fi
 
 # Dependency install can fail when the session's network policy blocks a host
 # (NocoBase pulls xlsx from cdn.sheetjs.com). Report it instead of failing the session.
-if ! yarn install --ignore-engines --network-timeout 600000 >/tmp/persian-erp-install.log 2>&1; then
+if ! yarn install --frozen-lockfile --ignore-engines --network-timeout 600000 >/tmp/persian-erp-install.log 2>&1; then
   echo "yarn install failed; see /tmp/persian-erp-install.log (cdn.sheetjs.com must be allowed in the environment's network settings)" >&2
 fi

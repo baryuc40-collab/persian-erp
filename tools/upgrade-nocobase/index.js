@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Moves the repository to a new NocoBase patch release (docs/dev/upgrade.md, STORY-061):
-// rewrites NOCOBASE_VERSION and the @nocobase/* versions in package.json, runs yarn install, then reports
-// the translation keys the new release added or removed and whether LICENSE.txt changed.
+// rewrites NOCOBASE_VERSION and the @nocobase/* versions in package.json, runs yarn install (which rewrites
+// yarn.lock, STORY-109), then reports the translation keys the new release added or removed, whether yarn.lock
+// changed and whether LICENSE.txt changed.
 // Usage: yarn upgrade:nocobase <version> [--skip-install] [--report <file>]
 // If yarn install fails (often the network), fix it and run the same command again: the keys of the old release
 // are kept in storage/upgrade-nocobase/, so the second run resumes after the version change.
@@ -80,7 +81,15 @@ function compareLicense(from, to, fetchText) {
   return { status: 'changed', note: `${changedLines} line(s) differ; read the new text before merging` };
 }
 
-function formatReport({ from, to, changed, diff, license }) {
+// Whether yarn.lock is ready to commit with package.json: install rewrites it, --skip-install leaves it behind.
+function lockStatus(before, after, installed) {
+  if (!installed)
+    return 'not updated (--skip-install); run yarn install --ignore-engines, or add the update-lockfile label to the PR';
+  if (after == null) return 'missing; yarn install did not write it';
+  return before === after ? 'unchanged' : 'updated; commit it with package.json';
+}
+
+function formatReport({ from, to, changed, diff, license, lock }) {
   const lines = [`# NocoBase ${from} -> ${to}`, '', `package.json: ${changed.join(', ') || 'nothing to change'}`, ''];
   const untranslated = Object.values(diff.added)
     .flat()
@@ -97,6 +106,7 @@ function formatReport({ from, to, changed, diff, license }) {
     lines.push('', `## Removed keys: ${removed.reduce((n, [, keys]) => n + keys.length, 0)}`, '');
     for (const [ns, keys] of removed) lines.push(`- ${ns}: ${keys.join(', ')}`);
   }
+  if (lock) lines.push('', `## yarn.lock: ${lock}`);
   lines.push('', `## LICENSE.txt: ${license.status}${license.note ? ` (${license.note})` : ''}`);
   return lines.join('\n');
 }
@@ -166,6 +176,9 @@ function run(
     log(`NOCOBASE_VERSION and package.json: ${from} -> ${opts.target}`);
   }
 
+  const lockFile = path.join(opts.root, 'yarn.lock');
+  const readLock = () => (fs.existsSync(lockFile) ? fs.readFileSync(lockFile, 'utf8') : null);
+  const lockBefore = readLock();
   if (opts.install) {
     if (!install(opts.root)) {
       error('yarn install failed; fix it (often the network) and run the same command again to resume');
@@ -180,6 +193,7 @@ function run(
     changed,
     diff,
     license: compareLicense(from, opts.target, fetchText),
+    lock: lockStatus(lockBefore, readLock(), opts.install),
   });
   log(report);
   if (opts.report) fs.writeFileSync(opts.report, `${report}\n`);
@@ -187,6 +201,15 @@ function run(
   return 0;
 }
 
-module.exports = { bumpPackageJson, checkTarget, compareLicense, diffSources, formatReport, parseArgs, run };
+module.exports = {
+  bumpPackageJson,
+  checkTarget,
+  compareLicense,
+  diffSources,
+  formatReport,
+  lockStatus,
+  parseArgs,
+  run,
+};
 
 if (require.main === module) process.exitCode = run(process.argv.slice(2));
