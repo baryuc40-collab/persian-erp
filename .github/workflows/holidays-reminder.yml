@@ -1,0 +1,41 @@
+name: Official holidays reminder
+
+# STORY-119: each Azar, an issue to add the official holidays of the next Jalali year to plugin-bpm, before Nowruz.
+on:
+  schedule:
+    - cron: '0 6 22 11 *' # 22 November, about 1 Azar, 06:00 UTC (09:30 Tehran)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Open the issue for next year's holidays
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          year=$(node -e "const y=new Intl.DateTimeFormat('en-US-u-ca-persian',{timeZone:'Asia/Tehran',year:'numeric'}).formatToParts(new Date()).find(p=>p.type==='year').value; console.log(Number(y)+1)")
+          dir=packages/plugins/@persian-erp/plugin-bpm/src/server/holidays
+          if [ -f "$dir/$year.json" ]; then echo "$year.json is there already"; exit 0; fi
+          title="فهرست تعطیلات رسمی $year"
+          if gh issue list --label holidays --state open --search "in:title $year" --json number --jq '.[0].number' | grep -q .; then
+            echo "Issue for $year already open"; exit 0
+          fi
+          gh label create holidays --color FBCA04 --description "Official holidays of the working calendar" --force
+          body=$(printf '%s\n' \
+            "فهرست تعطیلات رسمی سال $year را پیش از نوروز به plugin-bpm اضافه کنید (STORY-119)." \
+            "" \
+            "- منبع: تقویم مصوب مرکز تقویم مؤسسه‌ی ژئوفیزیک دانشگاه تهران (https://calendar.ut.ac.ir)." \
+            "- فایل: \`$dir/$year.json\`، به قالب [راهنمای پوشه]($REPO_URL/blob/main/$dir/README.md)، و import آن در \`official-holidays.ts\`." \
+            "- تاریخ قمری را از تقویم مصوب بردارید، نه از محاسبه." \
+            "- آزمون \`official-holidays.test.ts\` فایل را بررسی می‌کند.")
+          gh issue create --title "$title" --label holidays --body "$body"

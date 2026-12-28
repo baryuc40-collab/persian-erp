@@ -3,7 +3,7 @@ import { App } from 'antd';
 import dayjs from 'dayjs';
 import React from 'react';
 import { formatDay, jalaliYearRange, toJalali } from '../jalali';
-import { CalendarApi, CalendarRow, HolidayRow, WorkingCalendarPage } from '../WorkingCalendarPage';
+import { CalendarApi, CalendarRow, HolidayRow, OfficialYearList, WorkingCalendarPage } from '../WorkingCalendarPage';
 
 // Settings > BPMN engine > Working calendar (STORY-102). Without translations loaded the test sees the English keys,
 // and without plugin-fa the date picker is the Gregorian one of antd.
@@ -148,5 +148,58 @@ describe('Settings > BPMN engine > Working calendar', () => {
       }),
     );
     expect(await screen.findByText('There is no time zone Asia/Tehran')).toBeTruthy();
+  });
+
+  it('previews the official holidays of the year and enters them with one button (STORY-119)', async () => {
+    const year = toJalali(dayjs().format('YYYY-MM-DD')).year;
+    const [from] = jalaliYearRange(year);
+    const list: OfficialYearList = {
+      year,
+      available: true,
+      source: { title: 'تقویم مصوب', url: 'https://example.org/calendar.pdf', checkedAt: '2026-12-28' },
+      holidays: [
+        { date: from, jalali: `${year}-01-01`, title: 'عید نوروز', kind: 'solar', entered: true },
+        { date: dayjs(from).add(60, 'day').format('YYYY-MM-DD'), jalali: '', title: 'عید قربان', kind: 'lunar', entered: false },
+      ],
+    };
+    const api: CalendarApi = {
+      request: vi.fn(async ({ url }) => {
+        if (url === 'bpmCalendars:list') return { data: { data: [calendar] } };
+        if (url === 'bpmHolidays:list') return { data: { data: [] } };
+        if (url === 'bpmHolidays:official') return { data: { data: list } };
+        if (url === 'bpmHolidays:importOfficial') return { data: { data: { year, added: 1, skipped: 1 } } };
+        throw new Error(`Unexpected ${url}`);
+      }),
+    };
+    renderPage(api);
+    const button = await screen.findByRole('button', { name: 'Load official holidays' });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    expect(api.request).toHaveBeenCalledWith({ url: 'bpmHolidays:official', params: { year } });
+    fireEvent.click(button);
+    const dialog = (await screen.findByText('عید قربان')).closest('.ant-modal') as HTMLElement;
+    expect(within(dialog).getByText('عید نوروز')).toBeTruthy();
+    expect(within(dialog).getByText('Lunar')).toBeTruthy();
+    expect(within(dialog).getByText('Solar')).toBeTruthy();
+    expect(within(dialog).getAllByText('Entered already')).toHaveLength(1);
+    expect(within(dialog).getByText('تقویم مصوب').closest('a')?.getAttribute('href')).toBe(list.source?.url);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Enter these holidays' }));
+    await waitFor(() =>
+      expect(api.request).toHaveBeenCalledWith({ url: 'bpmHolidays:importOfficial', method: 'post', data: { year } }),
+    );
+    expect(await screen.findByText('{{count}} official holidays were entered')).toBeTruthy();
+  });
+
+  it('turns the button off for a year whose official holidays are not in the plugin', async () => {
+    const api: CalendarApi = {
+      request: vi.fn(async ({ url, params }) => {
+        if (url === 'bpmCalendars:list') return { data: { data: [calendar] } };
+        if (url === 'bpmHolidays:list') return { data: { data: [] } };
+        if (url === 'bpmHolidays:official') return { data: { data: { year: params.year, available: false, holidays: [] } } };
+        throw new Error(`Unexpected ${url}`);
+      }),
+    };
+    renderPage(api);
+    expect(await screen.findByText('The official holidays of {{year}} are not ready yet')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Load official holidays' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
