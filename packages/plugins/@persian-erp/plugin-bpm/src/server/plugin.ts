@@ -7,6 +7,7 @@ import bpmCalendarsCollection from './bpm-calendars-collection';
 import bpmEventsCollection from './bpm-events-collection';
 import bpmHolidaysCollection from './bpm-holidays-collection';
 import bpmInstancesCollection from './bpm-instances-collection';
+import bpmMigrationsCollection from './bpm-migrations-collection';
 import bpmOutboxCollection from './bpm-outbox-collection';
 import bpmProcessesCollection from './bpm-processes-collection';
 import bpmSettingsCollection from './bpm-settings-collection';
@@ -25,6 +26,7 @@ import { SERVICE_TASK_TRIGGER, ServiceTaskTrigger } from './service-task-trigger
 import { START_INSTRUCTION, StartProcessInstruction } from './start-instruction';
 import { traces } from './trace';
 import { TaskInbox, TASKS_RESOURCE } from './tasks';
+import { BpmVersions, MIGRATIONS_COLLECTION } from './versions';
 import { ServiceTaskWorker } from './worker';
 
 export const BPM_RESOURCE = 'bpm';
@@ -44,6 +46,8 @@ const API_ACTIONS: Record<string, string[]> = {
   [ALERTS_COLLECTION]: READ_ACTIONS,
   // One rule for each kind of alert, made by the plugin; an administrator changes them.
   [ALERT_RULES_COLLECTION]: [...READ_ACTIONS, 'update'],
+  // Made by «move to another version» (STORY-105) and completed from the engine's batch.
+  [MIGRATIONS_COLLECTION]: READ_ACTIONS,
 };
 const READ_ONLY_MESSAGES: Record<string, string> = {
   [EVENTS_COLLECTION]: 'The connection log is read-only',
@@ -51,6 +55,7 @@ const READ_ONLY_MESSAGES: Record<string, string> = {
   [INSTANCES_COLLECTION]: 'The process instances are kept by the plugin and are read-only',
   [ALERTS_COLLECTION]: 'The alerts are kept by the monitor and are read-only',
   [ALERT_RULES_COLLECTION]: 'There is one alert rule for each kind; a rule can only be changed',
+  [MIGRATIONS_COLLECTION]: 'The migrations are kept by the plugin and are read-only',
 };
 // «Try again» of an incident gives the service task this many tries at most.
 const MAX_RETRIES = 10;
@@ -103,6 +108,9 @@ export class PluginBpmServer extends Plugin {
   /** The monitoring, the alerts and the metrics (STORY-099); off with BPM_MONITOR=off. */
   monitor = new BpmMonitor(this, { interval: Number(process.env.BPM_MONITOR_INTERVAL) || undefined });
 
+  /** The versions of a process and the migration of its instances, bpmMigrations (STORY-105). */
+  versions = new BpmVersions(this, { interval: Number(process.env.BPM_MIGRATION_INTERVAL) || undefined });
+
   /** The deadlines of tasks on the working calendars and holidays, bpmCalendars and bpmHolidays (STORY-102). */
   deadlines = new BpmDeadlines(this);
 
@@ -116,6 +124,7 @@ export class PluginBpmServer extends Plugin {
     this.db.collection(bpmInstancesCollection);
     this.db.collection(bpmAlertRulesCollection);
     this.db.collection(bpmAlertsCollection);
+    this.db.collection(bpmMigrationsCollection);
     this.app.acl.registerSnippet({
       name: BPM_SNIPPET,
       actions: [
@@ -165,7 +174,7 @@ export class PluginBpmServer extends Plugin {
       workflow.registerTrigger(SERVICE_TASK_TRIGGER, ServiceTaskTrigger);
       this.registry.listen();
       if (process.env.BPM_WORKER !== 'off') {
-        for (const runner of [this.worker, this.outbox, this.registry]) {
+        for (const runner of [this.worker, this.outbox, this.registry, this.versions]) {
           this.app.on('afterStart', () => runner.start());
           this.app.on('beforeStop', () => runner.stop());
           this.app.on('beforeDestroy', () => runner.stop());
@@ -246,6 +255,11 @@ export class PluginBpmServer extends Plugin {
         failures: (ctx: Context, next: Next) => this.failuresAction(ctx, next),
         retryIncident: (ctx: Context, next: Next) => this.retryIncidentAction(ctx, next),
         metrics: (ctx: Context, next: Next) => this.metricsAction(ctx, next),
+        versions: (ctx: Context, next: Next) => this.versionsAction(ctx, next),
+        stopVersion: (ctx: Context, next: Next) => this.stopVersionAction(ctx, next),
+        migrationPlan: (ctx: Context, next: Next) => this.migrationAction(ctx, next, 'plan'),
+        migrationPreview: (ctx: Context, next: Next) => this.migrationAction(ctx, next, 'preview'),
+        migrate: (ctx: Context, next: Next) => this.migrationAction(ctx, next, 'migrate'),
       },
     });
     this.app.resourceManager.define({ name: TASKS_RESOURCE, actions: new TaskInbox(this).actions });
@@ -371,6 +385,8 @@ export class PluginBpmServer extends Plugin {
       ctx.throw(400, this.tr(ctx, 'This process is in the list already'));
     }
     values.key = key;
+    // Stopped versions change only through «stop» and «let start again», which log who did it (STORY-105).
+    delete values.stoppedVersions;
     if (values.deadlines !== undefined && values.deadlines !== null) values.deadlines = this.checkDeadlines(ctx, values);
     ctx.action.params.values = values;
   }
@@ -540,6 +556,73 @@ export class PluginBpmServer extends Plugin {
     ctx.type = 'text/plain; version=0.0.4; charset=utf-8';
     ctx.body = await this.monitor.metrics();
     await next();
+  }
+
+  /** The versions of a process (STORY-105): values or query {processId}. */
+  async versionsAction(ctx: Context, next: Next) {
+    const params = { ...(ctx.action.params || {}), ...(ctx.action.params.values || {}) } as Record<string, unknown>;
+    ctx.body = await this.withVersions(ctx, async () => {
+      const process = await this.versions.process(params.processId ?? params.filterByTk);
+      return this.versions.versions(process);
+    });
+    await next();
+  }
+
+  /** «Stop» or «let start again» of a version of a BPMN process: values {processId, version, stopped}. */
+  async stopVersionAction(ctx: Context, next: Next) {
+    const values = (ctx.action.params.values || {}) as Record<string, unknown>;
+    const version = Number(values.version);
+    if (!Number.isInteger(version) || version < 1) ctx.throw(400, this.tr(ctx, 'Choose the version'));
+    ctx.body = await this.withVersions(ctx, async () => {
+      const process = await this.versions.process(values.processId);
+      const stoppedVersions = await this.versions.setStopped(
+        process,
+        version,
+        values.stopped !== false,
+        ctx.state.currentUser?.id ?? null,
+      );
+      return { stoppedVersions };
+    });
+    await next();
+  }
+
+  /**
+   * «Move to another version» (STORY-105): values {processId, source, target} give the pairs of the same IDs (plan);
+   * with {mappings} and optional {instanceIds}, which instances can move and why the others cannot (preview); and
+   * the move itself (migrate).
+   */
+  async migrationAction(ctx: Context, next: Next, step: 'plan' | 'preview' | 'migrate') {
+    const values = (ctx.action.params.values || {}) as Record<string, unknown>;
+    const source = String(values.source ?? '').trim();
+    const target = String(values.target ?? '').trim();
+    ctx.body = await this.withVersions(ctx, async () => {
+      const process = await this.versions.process(values.processId);
+      if (step === 'plan') return this.versions.plan(process, source, target);
+      if (step === 'preview') return this.versions.preview(process, source, target, values.mappings, values.instanceIds);
+      return this.versions.migrate(
+        process,
+        source,
+        target,
+        values.mappings,
+        values.instanceIds,
+        ctx.state.currentUser?.id ?? null,
+      );
+    });
+    await next();
+  }
+
+  /** The versions work with one correlation ID per request; its engine errors become a 400 or 404 in words. */
+  private async withVersions<T>(ctx: Context, run: () => Promise<T>) {
+    const correlationId: string = (ctx.state.bpmCorrelationId ||= randomUUID());
+    ctx.set('X-Correlation-Id', correlationId);
+    try {
+      return await traces.run({ correlationId }, run);
+    } catch (error) {
+      if (error instanceof BpmEngineError) {
+        ctx.throw(error.status === 404 ? 404 : 400, this.tr(ctx, error.message, error.values));
+      }
+      throw error;
+    }
   }
 
   // «Read again» of an instance on its page: compared with the engine or the execution now (STORY-095, STORY-098).

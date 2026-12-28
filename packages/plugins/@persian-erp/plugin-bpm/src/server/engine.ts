@@ -97,6 +97,26 @@ export interface EngineIncident {
   createdAt: string | null;
 }
 
+/** A pair of a migration plan: the element of the instance's version and the one of the target version. */
+export interface MigrationMapping {
+  source: string;
+  target: string;
+}
+
+/** How instances of one version move to another (STORY-105): definition IDs of the engine and the element pairs. */
+export interface MigrationPlan {
+  sourceDefinitionId: string;
+  targetDefinitionId: string;
+  mappings: MigrationMapping[];
+}
+
+/** What became of one instance of a migration; `error` is the engine's own message. */
+export interface MigrationResult {
+  instanceId: string;
+  ok: boolean;
+  error: string | null;
+}
+
 export interface BpmEngine {
   version(): Promise<string>;
   deploy(
@@ -150,6 +170,27 @@ export interface BpmEngine {
   changedInstances(processKeys: string[], since: Date): Promise<string[]>;
   /** The running instances of these processes, for the nightly check. */
   activeInstances(processKeys: string[]): Promise<string[]>;
+  /** Every deployed version of a process, newest first (STORY-105). */
+  processVersions(processKey: string): Promise<ProcessDefinition[]>;
+  /** The BPMN model of one version, by its definition ID. */
+  getModel(definitionId: string): Promise<string>;
+  /** The running instances of one version, by its definition ID. */
+  versionInstances(definitionId: string): Promise<string[]>;
+  /**
+   * The elements of the model where a running instance is now, containers such as sub-processes included, since a
+   * migration needs a pair for each of them; none when it no longer runs.
+   */
+  activeElements(instanceId: string): Promise<string[]>;
+  /**
+   * Moves instances to another version. Camunda 8 moves one at once and several in a batch operation of its own,
+   * whose results come from migrationBatch; an engine without batches answers every instance at once and no batch.
+   */
+  migrate(plan: MigrationPlan, instanceIds: string[]): Promise<{ batchId: string | null; results: MigrationResult[] }>;
+  /**
+   * The results so far of a batch of migrate(); `done` once the engine has seen to every instance of it. `error` is
+   * the engine's word for a batch that failed as a whole.
+   */
+  migrationBatch(batchId: string): Promise<{ done: boolean; results: MigrationResult[]; error?: string | null }>;
   /** The open incidents of every process, newest first, up to `max`. */
   listIncidents(max: number): Promise<EngineIncident[]>;
   /** One open incident; null when the engine does not know it or it is resolved. */

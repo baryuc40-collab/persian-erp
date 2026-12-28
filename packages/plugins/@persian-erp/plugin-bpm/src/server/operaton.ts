@@ -4,6 +4,8 @@ import {
   EngineIncident,
   FormField,
   InstanceState,
+  MigrationPlan,
+  MigrationResult,
   ProcessDefinition,
   ServiceTask,
   UserTask,
@@ -67,6 +69,17 @@ function waitingActivities(tree: Row): { id: string; name: string | null }[] {
     ...transitions.map((t) => ({ id: t.activityId, name: t.activityName ?? null })),
   ];
   return inner.length ? inner : own;
+}
+
+/** Every activity of an activity instance tree but the process itself: what a migration has to pair. */
+function activeActivities(tree: Row): string[] {
+  const own = tree?.activityType === 'processDefinition' ? [] : [tree?.activityId];
+  const inner = [
+    ...(tree?.childActivityInstances || []).flatMap(activeActivities),
+    ...(tree?.childTransitionInstances || []).map((t: Row) => t.activityId),
+  ];
+  // A multi-instance body is the activity's own ID with #multiInstanceBody; its pair is the activity's.
+  return [...own, ...inner].filter(Boolean).map((id: string) => id.replace(/#multiInstanceBody$/, ''));
 }
 
 const definition = (row: Row): ProcessDefinition => ({
@@ -391,6 +404,60 @@ export class OperatonEngine implements BpmEngine {
     if (!processKeys.length) return [];
     const rows = await this.all('POST', '/process-instance', { processDefinitionKeyIn: processKeys });
     return rows.map((row) => String(row.id));
+  }
+
+  async processVersions(processKey: string) {
+    const rows = await this.call<Row[]>(
+      'GET',
+      `/process-definition?key=${encodeURIComponent(processKey)}&sortBy=version&sortOrder=desc`,
+    );
+    return rows.map(definition);
+  }
+
+  getModel(definitionId: string) {
+    return this.model(definitionId);
+  }
+
+  async versionInstances(definitionId: string) {
+    const rows = await this.all('POST', '/process-instance', { processDefinitionId: definitionId });
+    return rows.map((row) => String(row.id));
+  }
+
+  async activeElements(instanceId: string) {
+    let tree: Row;
+    try {
+      tree = await this.call<Row>('GET', `/process-instance/${encodeURIComponent(instanceId)}/activity-instances`);
+    } catch (error) {
+      if (error instanceof BpmEngineError && error.status === 404) return [];
+      throw error;
+    }
+    return [...new Set(activeActivities(tree))];
+  }
+
+  // Operaton has batches too, but their failures are failed jobs to dig out; one instance at a time answers for
+  // itself, and a refused one leaves the others to move.
+  async migrate(plan: MigrationPlan, instanceIds: string[]) {
+    const migrationPlan = {
+      sourceProcessDefinitionId: plan.sourceDefinitionId,
+      targetProcessDefinitionId: plan.targetDefinitionId,
+      instructions: plan.mappings.map((pair) => ({ sourceActivityIds: [pair.source], targetActivityIds: [pair.target] })),
+    };
+    const results: MigrationResult[] = [];
+    for (const instanceId of instanceIds) {
+      try {
+        await this.call('POST', '/migration/execute', { migrationPlan, processInstanceIds: [instanceId] });
+        results.push({ instanceId, ok: true, error: null });
+      } catch (error) {
+        // Also when the engine went away halfway: the ones before it stay moved and are told so.
+        const message = error instanceof BpmEngineError ? error.values.message ?? error.values.reason : null;
+        results.push({ instanceId, ok: false, error: String(message ?? (error as Error).message) });
+      }
+    }
+    return { batchId: null, results };
+  }
+
+  async migrationBatch() {
+    return { done: true, results: [] as MigrationResult[], error: null };
   }
 
   private async incident(row: Row): Promise<EngineIncident> {

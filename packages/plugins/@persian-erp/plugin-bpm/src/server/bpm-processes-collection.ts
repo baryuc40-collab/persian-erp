@@ -36,6 +36,9 @@ export default defineCollection({
     { type: 'json', name: 'deadlines' },
     // The working calendar of the deadlines; the default calendar when it is empty.
     { type: 'belongsTo', name: 'calendar', target: 'bpmCalendars', foreignKey: 'calendarId', onDelete: 'SET NULL' },
+    // The versions of a BPMN process that take no new instance (STORY-105); their open instances run on to the end.
+    // Camunda 8 has no such state, so the plugin refuses a start while the version it would make is one of these.
+    { type: 'json', name: 'stoppedVersions', defaultValue: [] },
     { type: 'hasMany', name: 'instances', target: 'bpmInstances', foreignKey: 'processId' },
   ],
   indexes: [{ unique: true, fields: ['builder', 'key'] }],

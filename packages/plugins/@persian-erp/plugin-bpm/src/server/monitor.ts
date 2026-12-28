@@ -4,6 +4,7 @@ import { EVENTS_COLLECTION } from './events';
 import { OUTBOX_COLLECTION } from './outbox';
 import type { PluginBpmServer } from './plugin';
 import { Builder, INSTANCES_COLLECTION, OPEN_STATUSES } from './registry';
+import { MIGRATIONS_COLLECTION } from './versions';
 
 export const ALERT_RULES_COLLECTION = 'bpmAlertRules';
 export const ALERTS_COLLECTION = 'bpmAlerts';
@@ -53,7 +54,7 @@ export interface EngineStatus {
 
 /** One line of the failure list: an incident of the engine, a failed NocoBase execution or a failed outbox item. */
 export interface Failure {
-  kind: 'incident' | 'execution' | 'outbox';
+  kind: 'incident' | 'execution' | 'outbox' | 'migration';
   builder: Builder | null;
   id: string;
   processKey: string | null;
@@ -439,6 +440,43 @@ export class BpmMonitor {
   }
 
   /**
+   * The instances a migration to another version could not move (STORY-105), of the migrations of the last
+   * failureDays days. They stay on their version; the versions page moves them again.
+   */
+  async failedMigrations(now = new Date(), max = MAX_FAILURES): Promise<Failure[]> {
+    const rows = await this.db.getRepository(MIGRATIONS_COLLECTION).find({
+      filter: { failed: { $gt: 0 }, createdAt: { $gte: new Date(now.getTime() - this.failureDays * DAY_MS) } },
+      appends: ['process'],
+      sort: ['-id'],
+      limit: max,
+    });
+    const failures: Failure[] = [];
+    for (const row of rows as Row[]) {
+      for (const item of (row.get('results') || []) as Record<string, any>[]) {
+        if (item.status !== 'failed' || failures.length >= max) continue;
+        failures.push({
+          kind: 'migration',
+          builder: 'camunda',
+          id: `${row.get('id')}:${item.instanceId}`,
+          processKey: row.get('processKey') ?? null,
+          processTitle: row.get('process')?.get?.('title') ?? null,
+          instanceId: item.instanceId,
+          businessKey: item.businessKey ?? null,
+          step: `${row.get('sourceVersion')} → ${row.get('targetVersion')}`,
+          stepId: null,
+          message: item.error ?? null,
+          attempts: null,
+          jobId: null,
+          type: 'migration',
+          createdAt: (row.get('finishedAt') || row.get('createdAt')) as Date,
+          link: null,
+        });
+      }
+    }
+    return failures;
+  }
+
+  /**
    * The failure list of the monitoring page, newest first. An engine that cannot be asked leaves its incidents out
    * and says why in `engineError`, so the NocoBase failures still show.
    */
@@ -455,9 +493,13 @@ export class BpmMonitor {
             : (error as Error).message;
       }
     }
-    const [executions, outbox] = await Promise.all([this.failedExecutions(now), this.failedOutbox()]);
+    const [executions, outbox, migrations] = await Promise.all([
+      this.failedExecutions(now),
+      this.failedOutbox(),
+      this.failedMigrations(now),
+    ]);
     const time = (failure: Failure) => (failure.createdAt ? new Date(failure.createdAt).getTime() : 0);
-    const items = [...incidents, ...executions, ...outbox].sort((a, b) => time(b) - time(a));
+    const items = [...incidents, ...executions, ...outbox, ...migrations].sort((a, b) => time(b) - time(a));
     return { items, engineError, days: this.failureDays };
   }
 

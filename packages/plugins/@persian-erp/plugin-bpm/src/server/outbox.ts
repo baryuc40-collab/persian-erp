@@ -128,6 +128,8 @@ export class BpmOutbox {
       // (decision 0007, section 6); Camunda 8 refuses the second, which then has to find the first by search. The
       // app's lock manager makes them wait for each other; across a cluster it needs the shared lock adapter of
       // NocoBase's cluster mode.
+      // A stopped latest version takes no new request (STORY-105).
+      await this.bpm.versions.checkStart(engine, item.processKey);
       return this.bpm.app.lockManager.runExclusive(
         `bpm-start:${item.processKey}:${item.businessKey}`,
         () => engine.start(item.processKey, item.businessKey, item.variables),

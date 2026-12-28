@@ -5,6 +5,7 @@ import pkg from '../../package.json';
 import { BpmTaskInboxBlockModel } from '../client-v2/TaskInboxBlockModel';
 import { BPM_SETTINGS_KEY, BpmSettings } from './BpmSettings';
 import { MonitorPage } from './MonitorPage';
+import { VersionsPage } from './VersionsPage';
 import { WorkingCalendarPage } from './WorkingCalendarPage';
 
 const START_INSTRUCTION = 'bpm-start';
@@ -35,6 +36,12 @@ export class PluginBpmClient extends Plugin {
     this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.calendar`, {
       title: `{{t("Working calendar", { ns: "${pkg.name}" })}}`,
       Component: () => <WorkingCalendarPage api={this.app.apiClient} />,
+      aclSnippet: 'pm.bpm',
+    });
+    // The versions of a process and the migration of its instances (STORY-105), the fourth tab.
+    this.app.pluginSettingsManager.add(`${BPM_SETTINGS_KEY}.versions`, {
+      title: `{{t("Versions and migration", { ns: "${pkg.name}" })}}`,
+      Component: () => <VersionsPage api={this.app.apiClient} />,
       aclSnippet: 'pm.bpm',
     });
 

@@ -2,6 +2,7 @@ import { Plugin } from '@nocobase/client-v2';
 import React from 'react';
 import { BPM_SETTINGS_KEY, BpmSettings } from '../client/BpmSettings';
 import { MonitorPage } from '../client/MonitorPage';
+import { VersionsPage } from '../client/VersionsPage';
 import { WorkingCalendarPage } from '../client/WorkingCalendarPage';
 import { BpmTaskInboxBlockModel } from './TaskInboxBlockModel';
 
@@ -37,6 +38,13 @@ export class PluginBpmClientV2 extends Plugin {
       key: 'calendar',
       title: this.t('Working calendar'),
       Component: () => <WorkingCalendarPage api={this.app.apiClient} />,
+    });
+    // The versions of a process and the migration of its instances (STORY-105), as a fourth tab.
+    this.pluginSettingsManager.addPageTabItem({
+      menuKey: BPM_SETTINGS_KEY,
+      key: 'versions',
+      title: this.t('Versions and migration'),
+      Component: () => <VersionsPage api={this.app.apiClient} />,
     });
 
     const workflow = (this.app.pm.get('workflow') || this.app.pm.get('@nocobase/plugin-workflow')) as
